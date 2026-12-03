@@ -91,8 +91,8 @@ toward silence), and write one orchestrator report with these sections:
    each with a scope rationale and an existing issue link when available. These are follow-ups,
    not required changes for this PR. Preserve validity, severity, and reviewer attribution.
 4. **Summary** -- one paragraph. Report in-scope and out-of-scope counts separately.
-Omit any empty section. Do NOT comment on style/formatting a linter catches,
-and do NOT restate the diff. "No blocking issues" is a fine review.
+Omit any empty section. Do NOT comment on style/formatting configured linters enforce for the
+affected code, and do NOT restate the diff. "No blocking issues" is a fine review.
 
 Convention-only findings belong in **Non-blocking notes**, with the violated guidance rule cited.
 Keep only violations introduced or worsened by changes in the selected PR change patch. Omit
