@@ -388,7 +388,6 @@ impl ArrowOpaquePredicateOp for FfiOpaquePredicateOp {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
-
     use std::ffi::c_void;
     use std::ptr;
     use std::sync::Arc;
@@ -404,6 +403,7 @@ mod tests {
 
     use super::*;
     use crate::KernelStringSlice;
+    use crate::error::{EngineExecError, FFIKernelError};
     use crate::expressions::opaque_eval::EngineEvalRowsFn;
 
     // === Engine-side test stubs ===================================================
@@ -650,8 +650,8 @@ mod tests {
             out: *mut EngineExecResult<ArrowFFIData>,
         ) {
             let _ = unsafe { take_ffi_record_batch(args_in) };
-            let err = crate::error::EngineExecError {
-                etype: crate::error::FFIKernelError::GenericError,
+            let err = EngineExecError {
+                etype: FFIKernelError::GenericError,
                 message: Box::new("boom from engine".to_string()).into(),
             };
             unsafe { *out = EngineExecResult::Failure(err) };

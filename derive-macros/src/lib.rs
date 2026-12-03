@@ -282,7 +282,7 @@ fn is_list_segment(seg: &syn::PathSegment) -> bool {
 fn has_named_attr(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|attr| match &attr.meta {
         Meta::Path(path) => path.is_ident(name),
-        _ => false,
+        Meta::List(_) | Meta::NameValue(_) => false,
     })
 }
 
@@ -299,7 +299,7 @@ fn gen_schema_field(field: &Field) -> TokenStream {
                     PathArguments::AngleBracketed(angle_args) => {
                         quote! { #segment_ident::#angle_args :: }
                     }
-                    _ => Error::new(
+                    PathArguments::Parenthesized(_) => Error::new(
                         segment.arguments.span(),
                         "Can only handle <> type path args",
                     )

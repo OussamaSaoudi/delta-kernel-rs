@@ -8,10 +8,16 @@ pub(crate) use cancellable_engine::CancellableEngine;
 #[cfg(feature = "arrow-expression")]
 use delta_kernel_derive::internal_api;
 
+#[cfg(all(feature = "arrow-expression", feature = "default-engine-base"))]
+use crate::KernelResult;
+#[cfg(all(feature = "arrow-expression", feature = "default-engine-base"))]
+use crate::arrow::datatypes::Schema;
 #[cfg(feature = "arrow-expression")]
 use crate::parquet::arrow::arrow_reader::ArrowReaderOptions;
 #[cfg(feature = "arrow-expression")]
 use crate::parquet::arrow::arrow_writer::ArrowWriterOptions;
+#[cfg(all(feature = "arrow-expression", feature = "default-engine-base"))]
+use crate::schema::StructType;
 
 /// Returns the standard [`ArrowReaderOptions`] for all default engine parquet reads.
 ///
@@ -43,9 +49,9 @@ pub(crate) fn writer_options() -> ArrowWriterOptions {
 #[cfg(all(feature = "arrow-expression", feature = "default-engine-base"))]
 #[internal_api]
 pub(crate) fn data_file_writer_options(
-    arrow_schema: &crate::arrow::datatypes::Schema,
-    physical_kernel_schema: &crate::schema::StructType,
-) -> crate::KernelResult<ArrowWriterOptions> {
+    arrow_schema: &Schema,
+    physical_kernel_schema: &StructType,
+) -> KernelResult<ArrowWriterOptions> {
     parquet_file_type::with_file_columns(writer_options(), arrow_schema, physical_kernel_schema)
 }
 

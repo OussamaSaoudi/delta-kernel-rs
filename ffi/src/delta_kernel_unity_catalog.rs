@@ -180,12 +180,12 @@ impl<C: UpdateTableClient + 'static> Committer for FfiUCCommitter<C> {
         let _guard = engine
             .any_ref()
             .downcast_ref::<DefaultEngine<TokioMultiThreadExecutor>>()
-            .map(|e| e.enter())
+            .map(DefaultEngine::enter)
             .or_else(|| {
                 engine
                     .any_ref()
                     .downcast_ref::<DefaultEngine<TokioBackgroundExecutor>>()
-                    .map(|e| e.enter())
+                    .map(DefaultEngine::enter)
             })
             .ok_or_else(|| {
                 delta_kernel::KernelError::generic(
@@ -282,7 +282,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::ffi_test_utils::{TEST_ERROR_ALLOCATORS, ok_or_panic};
-    use crate::{OptionalValue, allocate_kernel_string, kernel_string_slice};
+    use crate::{OptionalValue, TryFromStringSlice, allocate_kernel_string, kernel_string_slice};
 
     pub(crate) struct TestContext {
         pub(crate) commit_called: bool,
@@ -324,12 +324,11 @@ pub(crate) mod tests {
         let table_id = unsafe { String::try_from_slice(&request.table_id).unwrap() };
 
         if let OptionalValue::Some(commit_info) = request.commit_info {
-            let file_name = unsafe {
-                crate::TryFromStringSlice::try_from_slice(&commit_info.file_name).unwrap()
-            };
+            let file_name =
+                unsafe { TryFromStringSlice::try_from_slice(&commit_info.file_name).unwrap() };
             context.last_staged_filename = Some(file_name);
         }
-        context.last_commit_table_id = Some(table_id.clone());
+        context.last_commit_table_id = Some(table_id);
         if context.should_fail_commit {
             let error_msg = "Test commit failure";
             let error_str = unsafe {

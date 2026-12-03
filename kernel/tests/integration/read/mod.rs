@@ -432,7 +432,7 @@ fn read_scan_metadata(
             .read_parquet_files(
                 &[meta],
                 scan.physical_schema().clone(),
-                scan.physical_predicate().clone(),
+                scan.physical_predicate(),
             )
             .unwrap();
 
@@ -488,7 +488,7 @@ fn read_table_data(
     let scan = snapshot
         .scan_builder()
         .with_schema_opt(read_schema)
-        .with_predicate(predicate.clone())
+        .with_predicate(predicate)
         .build()?;
 
     sort_lines!(expected);
@@ -1921,7 +1921,7 @@ async fn test_row_index_metadata_column() -> Result<(), Box<dyn std::error::Erro
 
     let mut file_count = 0;
     let expected_row_counts = [5, 3, 4];
-    let stream = scan.execute(engine.clone())?;
+    let stream = scan.execute(engine)?;
 
     for data in stream {
         let batch = into_record_batch(data?);
@@ -2015,7 +2015,7 @@ async fn test_file_path_metadata_column() -> Result<(), Box<dyn std::error::Erro
     let mut file_count = 0;
     let expected_files = [PARQUET_FILE1, PARQUET_FILE2];
     let expected_row_counts = [3, 2];
-    let stream = scan.execute(engine.clone())?;
+    let stream = scan.execute(engine)?;
 
     for data in stream {
         let batch = into_record_batch(data?);
@@ -2555,7 +2555,7 @@ async fn timestamp_max_stat_truncation_does_not_over_prune()
             .with_predicate(predicate)
             .build()?;
         let batches = read_scan(&scan, engine.clone())?;
-        Ok(batches.iter().map(|b| b.num_rows()).sum())
+        Ok(batches.iter().map(RecordBatch::num_rows).sum())
     };
 
     // Mid-ms value (4.000400s): adjusted to 3_999_401
@@ -3104,7 +3104,7 @@ async fn read_all_void_table() -> Result<(), Box<dyn std::error::Error>> {
     // Parquet file has 0 columns/0 rows → empty row group → reader produces no batches.
     // The key verification is that read_scan() doesn't error.
     let batches = read_scan(&scan, engine)?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 0);
 
     Ok(())
@@ -3191,7 +3191,7 @@ async fn read_with_predicate_on_void_column() -> Result<(), Box<dyn std::error::
         .build()?;
 
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 3, "IS NULL on void should return all rows");
 
     // Predicate: void_col IS NOT NULL — always false for void. The Add action above has no
@@ -3203,7 +3203,7 @@ async fn read_with_predicate_on_void_column() -> Result<(), Box<dyn std::error::
         .with_predicate(predicate_not_null)
         .build()?;
     let batches_not_null = read_scan(&scan_not_null, engine)?;
-    let total_rows_not_null: usize = batches_not_null.iter().map(|b| b.num_rows()).sum();
+    let total_rows_not_null: usize = batches_not_null.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(
         total_rows_not_null, 3,
         "IS NOT NULL on void: no row-level filtering, all rows returned"

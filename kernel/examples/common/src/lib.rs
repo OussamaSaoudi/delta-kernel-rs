@@ -132,21 +132,22 @@ pub fn get_engine(
         let (scheme, _path) = ObjectStoreScheme::parse(url).map_err(|e| {
             delta_kernel::KernelError::Generic(format!("Object store could not parse url: {e}"))
         })?;
-        use ObjectStoreScheme::*;
         let url_str = url.to_string();
         let store: Arc<DynObjectStore> = match scheme {
-            AmazonS3 => Arc::new(AmazonS3Builder::from_env().with_url(url_str).build()?),
-            GoogleCloudStorage => Arc::new(
+            ObjectStoreScheme::AmazonS3 => {
+                Arc::new(AmazonS3Builder::from_env().with_url(url_str).build()?)
+            }
+            ObjectStoreScheme::GoogleCloudStorage => Arc::new(
                 GoogleCloudStorageBuilder::from_env()
                     .with_url(url_str)
                     .build()?,
             ),
-            MicrosoftAzure => Arc::new(
+            ObjectStoreScheme::MicrosoftAzure => Arc::new(
                 MicrosoftAzureBuilder::from_env()
                     .with_url(url_str)
                     .build()?,
             ),
-            Local | Memory | Http => {
+            ObjectStoreScheme::Local | ObjectStoreScheme::Memory | ObjectStoreScheme::Http => {
                 return Err(delta_kernel::KernelError::Generic(format!(
                     "Scheme {scheme:?} doesn't support getting credentials from environment"
                 )));

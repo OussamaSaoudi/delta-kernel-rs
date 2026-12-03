@@ -171,6 +171,7 @@ fn hostname_bypass_roots(
 
 #[cfg(all(test, feature = "rustls"))]
 mod tests {
+
     use rstest::rstest;
     use rustls_native_certs::{CertificateResult, Error, ErrorKind};
 

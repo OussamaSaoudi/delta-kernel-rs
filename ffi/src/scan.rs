@@ -16,6 +16,8 @@ use tracing::{debug, trace};
 use url::Url;
 
 use super::handle::Handle;
+#[cfg(feature = "declarative-plans")]
+use crate::KernelOwnedBytes;
 use crate::delta_types::FfiColumnNameArray;
 #[cfg(feature = "default-engine-base")]
 use crate::engine_data::ArrowFFIData;
@@ -517,9 +519,9 @@ pub unsafe extern "C" fn scan_physical_schema(scan: Handle<SharedScan>) -> Handl
 /// return it as proto-serialized [`Operation`](delta_kernel::Operation) bytes.
 ///
 /// On success, returns an [`OptionalValue`]:
-/// - [`OptionalValue::Some`] wraps a [`KernelOwnedBytes`](crate::KernelOwnedBytes) buffer holding
-///   the proto-serialized `delta.kernel.operation.Operation` message (a `QueryPlan`). The engine
-///   owns the buffer and must free it with [`free_kernel_bytes`](crate::free_kernel_bytes).
+/// - [`OptionalValue::Some`] wraps a [`KernelOwnedBytes`] buffer holding the proto-serialized
+///   `delta.kernel.operation.Operation` message (a `QueryPlan`). The engine owns the buffer and
+///   must free it with [`free_kernel_bytes`](crate::free_kernel_bytes).
 /// - [`OptionalValue::None`] means there is no plan to execute because the scan's predicate
 ///   statically skips all files.
 ///
@@ -532,7 +534,7 @@ pub unsafe extern "C" fn scan_physical_schema(scan: Handle<SharedScan>) -> Handl
 pub unsafe extern "C" fn scan_declarative_metadata_plan(
     scan: Handle<SharedScan>,
     engine: Handle<SharedExternEngine>,
-) -> ExternResult<OptionalValue<crate::KernelOwnedBytes>> {
+) -> ExternResult<OptionalValue<KernelOwnedBytes>> {
     let scan = unsafe { scan.as_ref() };
     let extern_engine = unsafe { engine.as_ref() };
     let result = catch_panic(|| {
@@ -546,7 +548,7 @@ pub unsafe extern "C" fn scan_declarative_metadata_plan(
 fn scan_declarative_metadata_plan_impl(
     scan: &Scan,
     engine: &dyn delta_kernel::Engine,
-) -> KernelResult<OptionalValue<crate::KernelOwnedBytes>> {
+) -> KernelResult<OptionalValue<KernelOwnedBytes>> {
     let plan = scan.declarative_metadata_scan_plan(engine)?;
     Ok(plan
         .map(|plan| {
@@ -1211,7 +1213,6 @@ pub unsafe extern "C" fn free_scan_metadata_arrow_result(result: *mut ScanMetada
 
 #[cfg(test)]
 mod scan_builder_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use std::ffi::{c_char, c_void};
     use std::sync::Arc;
@@ -1278,9 +1279,10 @@ mod scan_builder_tests {
             ))
         };
         let mut id = String::from("scan-request");
-        let correlation_id = match invalid_correlation_id_ptr {
-            Some(ptr) => KernelStringSlice { ptr, len: 1 },
-            None => kernel_string_slice!(id),
+        let correlation_id = if let Some(ptr) = invalid_correlation_id_ptr {
+            KernelStringSlice { ptr, len: 1 }
+        } else {
+            kernel_string_slice!(id)
         };
         let result = unsafe {
             scan_builder_with_correlation_id(builder, engine.shallow_copy(), correlation_id)
@@ -1878,7 +1880,7 @@ mod scan_builder_tests {
         let invalid_utf8 = [0xffu8];
         let missing_name = "missing";
         let missing = [kernel_string_slice!(missing_name)];
-        let invalid_string = [crate::KernelStringSlice {
+        let invalid_string = [KernelStringSlice {
             ptr: invalid_utf8.as_ptr().cast(),
             len: 1,
         }];
@@ -1888,7 +1890,9 @@ mod scan_builder_tests {
                 len: 1,
             },
             ColumnStatsInput::InvalidUtf8 => unsafe { FfiSlice::new_unsafe(&invalid_string) },
-            _ => unsafe { FfiSlice::new_unsafe(&missing) },
+            ColumnStatsInput::Empty | ColumnStatsInput::Missing | ColumnStatsInput::NullColumns => unsafe {
+                FfiSlice::new_unsafe(&missing)
+            },
         };
         let columns = [FfiColumnName { path }];
         let columns = match input {
@@ -1900,7 +1904,9 @@ mod scan_builder_tests {
                 ptr: std::ptr::null(),
                 len: 1,
             },
-            _ => unsafe { FfiColumnNameArray::new_unsafe(&columns) },
+            ColumnStatsInput::Missing
+            | ColumnStatsInput::NullPath
+            | ColumnStatsInput::InvalidUtf8 => unsafe { FfiColumnNameArray::new_unsafe(&columns) },
         };
         let builder = unsafe { scan_builder(snapshot.shallow_copy()) };
         let options = column_stats_options(extra_indexed, columns);
@@ -1912,7 +1918,8 @@ mod scan_builder_tests {
                 };
                 assert_eq!(unsafe { recover_error(error) }.etype, expected);
             }
-            expected => {
+            expected @ ColumnStatsExpected::Fields(_)
+            | expected @ ColumnStatsExpected::BuildError(_) => {
                 let builder = ok_or_panic(result);
                 let schemas = unsafe { builder.as_ref() }.stats_output_schemas();
                 match expected {
@@ -1955,7 +1962,6 @@ mod scan_builder_tests {
 
 #[cfg(all(test, feature = "default-engine-base"))]
 mod scan_metadata_arrow_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use delta_kernel::arrow::array::ffi::from_ffi;
     use delta_kernel::arrow::array::{
@@ -1973,16 +1979,20 @@ mod scan_metadata_arrow_tests {
     };
     use crate::engine_data::ArrowFFIData;
     use crate::ffi_test_utils::{ok_or_panic, setup_snapshot};
-    use crate::{free_engine, free_snapshot};
+    use crate::handle::Handle as FfiHandle;
+    use crate::{
+        OptionalValue as FfiOptionalValue, SharedExternEngine as FfiSharedExternEngine,
+        SharedSnapshot as FfiSharedSnapshot, free_engine, free_snapshot,
+    };
 
     /// Sets up engine, snapshot, scan, and scan metadata iterator from the given test actions.
     async fn setup_scan_iter(
         actions: Vec<TestAction>,
     ) -> (
-        crate::handle::Handle<crate::SharedExternEngine>,
-        crate::handle::Handle<crate::SharedSnapshot>,
-        crate::handle::Handle<SharedScan>,
-        crate::handle::Handle<SharedScanMetadataIterator>,
+        FfiHandle<FfiSharedExternEngine>,
+        FfiHandle<FfiSharedSnapshot>,
+        FfiHandle<SharedScan>,
+        FfiHandle<SharedScanMetadataIterator>,
     ) {
         let (engine, snapshot) = setup_snapshot(actions_to_string(actions)).await.unwrap();
         let builder = unsafe { scan_builder(snapshot.shallow_copy()) };
@@ -2330,7 +2340,7 @@ mod scan_metadata_arrow_tests {
         // get_transform_for_row returns None for any row index.
         assert!(transforms.transforms.is_empty());
         let result = unsafe { get_transform_for_row(0, &transforms) };
-        assert!(matches!(result, crate::OptionalValue::None));
+        assert!(matches!(result, FfiOptionalValue::None));
 
         unsafe {
             free_scan_metadata_iter(iter);
@@ -2372,8 +2382,8 @@ mod scan_metadata_arrow_tests {
             if selected {
                 // get_transform_for_row clones the Arc into a Handle; must free it
                 match result {
-                    crate::OptionalValue::Some(handle) => unsafe { handle.drop_handle() },
-                    crate::OptionalValue::None => {
+                    FfiOptionalValue::Some(handle) => unsafe { handle.drop_handle() },
+                    FfiOptionalValue::None => {
                         panic!("selected row {i} should have a transform for partitioned table")
                     }
                 }
@@ -2406,7 +2416,7 @@ mod tests {
     use delta_kernel::schema::{MetadataKey, MetadataValue};
     use rstest::rstest;
 
-    use super::cardinality_from_dv;
+    use super::{CMetadataValueKind, cardinality_from_dv};
     use crate::error::FFIKernelError;
     use crate::ffi_test_utils::{
         TEST_ERROR_ALLOCATORS, assert_extern_result_error_contains, ok_or_panic,
@@ -2628,10 +2638,9 @@ mod tests {
 
     #[test]
     fn visit_metadata_map_maps_kind_and_renders_each_variant() {
-        use super::CMetadataValueKind::*;
-
         // `Number` is i64-only, so a JSON number with a fractional part lands in `Other` -- cover
-        // both so the "parse as i64" contract for `MetadataNumber` stays honest.
+        // both so the "parse as i64" contract for `CMetadataValueKind::MetadataNumber` stays
+        // honest.
         let test_map: HashMap<MetadataKey, MetadataValue> = HashMap::from([
             ("num".into(), MetadataValue::Number(-7)),
             ("str".into(), MetadataValue::String("hi".into())),
@@ -2652,11 +2661,26 @@ mod tests {
         }
         let out = *unsafe { Box::from_raw(ctx_ptr) };
 
-        assert_eq!(out["num"], (MetadataNumber, "-7".to_string()));
-        assert_eq!(out["str"], (MetadataString, "hi".to_string()));
-        assert_eq!(out["bool"], (MetadataBoolean, "true".to_string()));
-        assert_eq!(out["obj"], (MetadataJson, "{\"a\":1}".to_string()));
-        assert_eq!(out["float"], (MetadataJson, "1.5".to_string()));
+        assert_eq!(
+            out["num"],
+            (CMetadataValueKind::MetadataNumber, "-7".to_string())
+        );
+        assert_eq!(
+            out["str"],
+            (CMetadataValueKind::MetadataString, "hi".to_string())
+        );
+        assert_eq!(
+            out["bool"],
+            (CMetadataValueKind::MetadataBoolean, "true".to_string())
+        );
+        assert_eq!(
+            out["obj"],
+            (CMetadataValueKind::MetadataJson, "{\"a\":1}".to_string())
+        );
+        assert_eq!(
+            out["float"],
+            (CMetadataValueKind::MetadataJson, "1.5".to_string())
+        );
     }
 
     #[test]
@@ -2676,10 +2700,9 @@ mod tests {
     fn metadata_value_kind_discriminants_are_stable() {
         // These integers are the FFI ABI contract -- C consumers switch on them. Reordering the
         // enum silently renumbers, so pin them here.
-        use super::CMetadataValueKind::*;
-        assert_eq!(MetadataNumber as i32, 0);
-        assert_eq!(MetadataString as i32, 1);
-        assert_eq!(MetadataBoolean as i32, 2);
-        assert_eq!(MetadataJson as i32, 3);
+        assert_eq!(CMetadataValueKind::MetadataNumber as i32, 0);
+        assert_eq!(CMetadataValueKind::MetadataString as i32, 1);
+        assert_eq!(CMetadataValueKind::MetadataBoolean as i32, 2);
+        assert_eq!(CMetadataValueKind::MetadataJson as i32, 3);
     }
 }

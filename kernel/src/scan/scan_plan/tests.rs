@@ -239,7 +239,7 @@ fn declarative_metadata_matches_imperative_scan(
     )]
     predicate: Option<Pred>,
 ) -> Result<()> {
-    let (engine, snapshot, _tempdir) = crate::unit_test_utils::load_test_table(table)?;
+    let (engine, snapshot, _tempdir) = load_test_table(table)?;
     let predicate = predicate.map(Arc::new);
 
     let imperative_builder = snapshot
@@ -287,7 +287,7 @@ fn declarative_metadata_resolves_complete_sidecar_lists(
     #[values(false, true)] remove_hint: bool,
 ) -> Result<()> {
     // Given: an unresolved manifest with or without writer hints.
-    let (engine, snapshot, _tempdir) = crate::unit_test_utils::load_test_table(table)?;
+    let (engine, snapshot, _tempdir) = load_test_table(table)?;
     let mut segment = snapshot.log_segment().clone();
     if remove_hint {
         segment.last_checkpoint_metadata = None;
@@ -624,7 +624,7 @@ fn declarative_metadata_has_exact_leaf_schema_across_output_options(
         let mut expected: Vec<_> = expected_field_groups
             .iter()
             .flat_map(|fields| fields.iter())
-            .map(|field| field.to_string())
+            .map(ToString::to_string)
             .collect();
         // Back references are part of the adaptive-metadata-tree schema; they appear as `add`
         // leaves only when that feature is enabled.
@@ -998,7 +998,7 @@ fn declarative_metadata_data_skipping(
     #[case] predicate: Pred,
     #[case] expected_count: usize,
 ) -> Result<()> {
-    let (engine, snapshot, _tempdir) = crate::unit_test_utils::load_test_table(table)?;
+    let (engine, snapshot, _tempdir) = load_test_table(table)?;
     let predicate = Arc::new(predicate);
     let expected = imperative_metadata(
         snapshot
@@ -1037,7 +1037,7 @@ fn declarative_metadata_partition_values_prune_without_struct_stats(
     #[case] expected_count: usize,
 ) -> Result<()> {
     let (engine, snapshot, _tempdir) =
-        crate::unit_test_utils::load_test_table("v1-multi-part-partitioned-struct-stats-only")?;
+        load_test_table("v1-multi-part-partitioned-struct-stats-only")?;
     let predicate = Arc::new(predicate);
     let expected = imperative_metadata(
         snapshot
@@ -1118,7 +1118,7 @@ fn declarative_metadata_partition_is_null_keeps_null_partition() -> Result<()> {
 #[test]
 fn declarative_metadata_reconstructs_well_formed_stats_and_partitions() -> Result<()> {
     let (engine, snapshot, _tempdir) =
-        crate::unit_test_utils::load_test_table("v1-multi-part-partitioned-struct-stats-only")?;
+        load_test_table("v1-multi-part-partitioned-struct-stats-only")?;
     let scan = snapshot
         .scan_builder()
         .with_stats(StatsOptions::all())
@@ -1209,8 +1209,7 @@ async fn scan_compaction_selection_uses_snapshot_table_feature(
         .unwrap_or_else(|| Arc::new(InMemory::new()));
     let table_root = table
         .as_ref()
-        .map(|table| table.table_root())
-        .unwrap_or("memory:///");
+        .map_or("memory:///", |table| table.table_root());
     let engine = Arc::new(SyncEngine::new_with_store(store.clone()));
     if adaptive_metadata {
         let root = url::Url::parse(table_root).unwrap();

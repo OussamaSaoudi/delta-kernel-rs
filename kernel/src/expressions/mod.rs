@@ -700,20 +700,18 @@ pub enum Predicate {
 impl BinaryPredicateOp {
     /// True if this is a comparison for which NULL input always produces NULL output
     pub(crate) fn is_null_intolerant(&self) -> bool {
-        use BinaryPredicateOp::*;
         match self {
-            LessThan | GreaterThan | Equal => true,
-            Distinct | In => false, // tolerates NULL input
+            Self::LessThan | Self::GreaterThan | Self::Equal => true,
+            Self::Distinct | Self::In => false, // tolerates NULL input
         }
     }
 }
 
 impl JunctionPredicateOp {
     pub(crate) fn invert(&self) -> JunctionPredicateOp {
-        use JunctionPredicateOp::*;
         match self {
-            And => Or,
-            Or => And,
+            Self::And => Self::Or,
+            Self::Or => Self::And,
         }
     }
 }
@@ -1309,48 +1307,44 @@ impl PartialEq for OpaqueExpression {
 
 impl Display for UnaryExpressionOp {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use UnaryExpressionOp::*;
         match self {
-            ToJson { .. } => write!(f, "TO_JSON"),
-            UriEncodeFileLocation => write!(f, "URI_ENCODE_FILE_LOCATION"),
+            Self::ToJson { .. } => write!(f, "TO_JSON"),
+            Self::UriEncodeFileLocation => write!(f, "URI_ENCODE_FILE_LOCATION"),
         }
     }
 }
 
 impl Display for BinaryExpressionOp {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use BinaryExpressionOp::*;
         match self {
-            Plus => write!(f, "+"),
-            Minus => write!(f, "-"),
-            Multiply => write!(f, "*"),
-            Divide => write!(f, "/"),
+            Self::Plus => write!(f, "+"),
+            Self::Minus => write!(f, "-"),
+            Self::Multiply => write!(f, "*"),
+            Self::Divide => write!(f, "/"),
         }
     }
 }
 
 impl Display for VariadicExpressionOp {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use VariadicExpressionOp::*;
         match self {
-            Coalesce => write!(f, "COALESCE"),
-            Array => write!(f, "ARRAY"),
+            Self::Coalesce => write!(f, "COALESCE"),
+            Self::Array => write!(f, "ARRAY"),
         }
     }
 }
 
 impl Display for BinaryPredicateOp {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use BinaryPredicateOp::*;
         match self {
-            LessThan => write!(f, "<"),
-            GreaterThan => write!(f, ">"),
-            Equal => write!(f, "="),
+            Self::LessThan => write!(f, "<"),
+            Self::GreaterThan => write!(f, ">"),
+            Self::Equal => write!(f, "="),
             // TODO(roeap): AFAIK DISTINCT does not have a commonly used operator symbol
             // so ideally this would not be used as we use Display for rendering expressions
             // in our code we take care of this, but theirs might not ...
-            Distinct => write!(f, "DISTINCT"),
-            In => write!(f, "IN"),
+            Self::Distinct => write!(f, "DISTINCT"),
+            Self::In => write!(f, "IN"),
         }
     }
 }
@@ -1362,13 +1356,12 @@ fn format_child_list<T: Display>(children: &[T]) -> String {
 
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use Expression::*;
         match self {
-            Literal(l) => write!(f, "{l}"),
-            Column(name) => write!(f, "Column({name})"),
-            Predicate(p) => write!(f, "{p}"),
-            Struct(exprs, _) => write!(f, "Struct({})", format_child_list(exprs)),
-            StructPatch(patch) => {
+            Self::Literal(l) => write!(f, "{l}"),
+            Self::Column(name) => write!(f, "Column({name})"),
+            Self::Predicate(p) => write!(f, "{p}"),
+            Self::Struct(exprs, _) => write!(f, "Struct({})", format_child_list(exprs)),
+            Self::StructPatch(patch) => {
                 write!(f, "StructPatch(")?;
                 let mut sep = "";
                 if !patch.prepended_fields.is_empty() {
@@ -1398,19 +1391,19 @@ impl Display for Expression {
                 }
                 write!(f, ")")
             }
-            Unary(UnaryExpression {
+            Self::Unary(UnaryExpression {
                 op:
                     op @ UnaryExpressionOp::ToJson {
                         full_precision_timestamps: true,
                     },
                 expr,
             }) => write!(f, "{op}({expr}, full_precision_timestamps)"),
-            Unary(UnaryExpression { op, expr }) => write!(f, "{op}({expr})"),
-            Binary(BinaryExpression { op, left, right }) => write!(f, "{left} {op} {right}"),
-            Variadic(VariadicExpression { op, exprs }) => {
+            Self::Unary(UnaryExpression { op, expr }) => write!(f, "{op}({expr})"),
+            Self::Binary(BinaryExpression { op, left, right }) => write!(f, "{left} {op} {right}"),
+            Self::Variadic(VariadicExpression { op, exprs }) => {
                 write!(f, "{op}({})", format_child_list(exprs))
             }
-            CaseWhen(CaseWhenExpression {
+            Self::CaseWhen(CaseWhenExpression {
                 branches,
                 else_expr,
             }) => {
@@ -1420,11 +1413,11 @@ impl Display for Expression {
                 }
                 write!(f, " ELSE {else_expr} END")
             }
-            Opaque(OpaqueExpression { op, exprs }) => {
+            Self::Opaque(OpaqueExpression { op, exprs }) => {
                 write!(f, "{op:?}({})", format_child_list(exprs))
             }
-            Unknown(name) => write!(f, "<unknown: {name}>"),
-            ParseJson(p) => {
+            Self::Unknown(name) => write!(f, "<unknown: {name}>"),
+            Self::ParseJson(p) => {
                 write!(
                     f,
                     "PARSE_JSON({}, <schema:{} fields>)",
@@ -1432,7 +1425,7 @@ impl Display for Expression {
                     p.output_schema.fields().len()
                 )
             }
-            MapToStruct(m) => match m.options.timestamp_timezone() {
+            Self::MapToStruct(m) => match m.options.timestamp_timezone() {
                 Some(timezone) => {
                     write!(
                         f,
@@ -1442,38 +1435,37 @@ impl Display for Expression {
                 }
                 None => write!(f, "MAP_TO_STRUCT({})", m.map_expr),
             },
-            Cast(c) => write!(f, "CAST({} AS {})", c.expr, c.target),
+            Self::Cast(c) => write!(f, "CAST({} AS {})", c.expr, c.target),
         }
     }
 }
 
 impl Display for Predicate {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        use Predicate::*;
         match self {
-            BooleanExpression(expr) => write!(f, "{expr}"),
-            Not(pred) => write!(f, "NOT({pred})"),
-            Binary(BinaryPredicate {
+            Self::BooleanExpression(expr) => write!(f, "{expr}"),
+            Self::Not(pred) => write!(f, "NOT({pred})"),
+            Self::Binary(BinaryPredicate {
                 op: BinaryPredicateOp::Distinct,
                 left,
                 right,
             }) => write!(f, "DISTINCT({left}, {right})"),
-            Binary(BinaryPredicate { op, left, right }) => write!(f, "{left} {op} {right}"),
-            Unary(UnaryPredicate { op, expr }) => match op {
+            Self::Binary(BinaryPredicate { op, left, right }) => write!(f, "{left} {op} {right}"),
+            Self::Unary(UnaryPredicate { op, expr }) => match op {
                 UnaryPredicateOp::IsNull => write!(f, "{expr} IS NULL"),
                 UnaryPredicateOp::HasUriScheme => write!(f, "HAS_URI_SCHEME({expr})"),
             },
-            Junction(JunctionPredicate { op, preds }) => {
+            Self::Junction(JunctionPredicate { op, preds }) => {
                 let op = match op {
                     JunctionPredicateOp::And => "AND",
                     JunctionPredicateOp::Or => "OR",
                 };
                 write!(f, "{op}({})", format_child_list(preds))
             }
-            Opaque(OpaquePredicate { op, exprs }) => {
+            Self::Opaque(OpaquePredicate { op, exprs }) => {
                 write!(f, "{op:?}({})", format_child_list(exprs))
             }
-            Unknown(name) => write!(f, "<unknown: {name}>"),
+            Self::Unknown(name) => write!(f, "<unknown: {name}>"),
         }
     }
 }

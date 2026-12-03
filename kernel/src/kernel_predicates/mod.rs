@@ -306,7 +306,6 @@ pub trait KernelPredicateEvaluator {
         right: &Expr,
         inverted: bool,
     ) -> Option<Self::Output> {
-        use BinaryPredicateOp::*;
         use Expr::{Cast, Column, Literal};
 
         match (left, right) {
@@ -322,19 +321,19 @@ pub trait KernelPredicateEvaluator {
             (Column(a), Column(b)) => self.eval_pred_binary_columns(op, a, b, inverted),
             (Literal(a), Literal(b)) => self.eval_pred_binary_scalars(op, a, b, inverted),
             (Column(col), Literal(val)) => match op {
-                LessThan => self.eval_pred_lt(col, val, inverted),
-                GreaterThan => self.eval_pred_gt(col, val, inverted),
-                Equal => self.eval_pred_eq(col, val, inverted),
-                Distinct => self.eval_pred_distinct(col, val, inverted),
-                In => self.eval_pred_in(col, val, inverted),
+                BinaryPredicateOp::LessThan => self.eval_pred_lt(col, val, inverted),
+                BinaryPredicateOp::GreaterThan => self.eval_pred_gt(col, val, inverted),
+                BinaryPredicateOp::Equal => self.eval_pred_eq(col, val, inverted),
+                BinaryPredicateOp::Distinct => self.eval_pred_distinct(col, val, inverted),
+                BinaryPredicateOp::In => self.eval_pred_in(col, val, inverted),
             },
             (Literal(val), Column(col)) => match op {
                 // NOTE: The column has to be on the left, so e.g. `10 < x` becomes `x > 10`
-                LessThan => self.eval_pred_gt(col, val, inverted),
-                GreaterThan => self.eval_pred_lt(col, val, inverted),
-                Equal => self.eval_pred_eq(col, val, inverted),
-                Distinct => self.eval_pred_distinct(col, val, inverted),
-                In => None, // arg order is semantically important
+                BinaryPredicateOp::LessThan => self.eval_pred_gt(col, val, inverted),
+                BinaryPredicateOp::GreaterThan => self.eval_pred_lt(col, val, inverted),
+                BinaryPredicateOp::Equal => self.eval_pred_eq(col, val, inverted),
+                BinaryPredicateOp::Distinct => self.eval_pred_distinct(col, val, inverted),
+                BinaryPredicateOp::In => None, // arg order is semantically important
             },
             (Cast(c), Literal(val)) => match c.expr.as_ref() {
                 Column(col) => self.eval_pred_cast(op, col, &c.target, val, inverted),
@@ -343,11 +342,31 @@ pub trait KernelPredicateEvaluator {
             (Literal(val), Cast(c)) => match c.expr.as_ref() {
                 // Commute so the cast column is on the left.
                 Column(col) => match op {
-                    LessThan => self.eval_pred_cast(GreaterThan, col, &c.target, val, inverted),
-                    GreaterThan => self.eval_pred_cast(LessThan, col, &c.target, val, inverted),
-                    Equal => self.eval_pred_cast(Equal, col, &c.target, val, inverted),
-                    Distinct => self.eval_pred_cast(Distinct, col, &c.target, val, inverted),
-                    In => None, // arg order is semantically important
+                    BinaryPredicateOp::LessThan => self.eval_pred_cast(
+                        BinaryPredicateOp::GreaterThan,
+                        col,
+                        &c.target,
+                        val,
+                        inverted,
+                    ),
+                    BinaryPredicateOp::GreaterThan => self.eval_pred_cast(
+                        BinaryPredicateOp::LessThan,
+                        col,
+                        &c.target,
+                        val,
+                        inverted,
+                    ),
+                    BinaryPredicateOp::Equal => {
+                        self.eval_pred_cast(BinaryPredicateOp::Equal, col, &c.target, val, inverted)
+                    }
+                    BinaryPredicateOp::Distinct => self.eval_pred_cast(
+                        BinaryPredicateOp::Distinct,
+                        col,
+                        &c.target,
+                        val,
+                        inverted,
+                    ),
+                    BinaryPredicateOp::In => None, // arg order is semantically important
                 },
                 _ => None,
             },
@@ -372,19 +391,20 @@ pub trait KernelPredicateEvaluator {
 
     /// Dispatches a predicate to the specific implementation for each predicate variant.
     fn eval_pred(&self, pred: &Pred, inverted: bool) -> Option<Self::Output> {
-        use Pred::*;
         match pred {
-            BooleanExpression(expr) => self.eval_pred_expr(expr, inverted),
-            Not(pred) => self.eval_pred_not(pred, inverted),
-            Unary(UnaryPredicate { op, expr }) => self.eval_pred_unary(*op, expr, inverted),
-            Binary(BinaryPredicate { op, left, right }) => {
+            Pred::BooleanExpression(expr) => self.eval_pred_expr(expr, inverted),
+            Pred::Not(pred) => self.eval_pred_not(pred, inverted),
+            Pred::Unary(UnaryPredicate { op, expr }) => self.eval_pred_unary(*op, expr, inverted),
+            Pred::Binary(BinaryPredicate { op, left, right }) => {
                 self.eval_pred_binary(*op, left, right, inverted)
             }
-            Junction(JunctionPredicate { op, preds }) => {
+            Pred::Junction(JunctionPredicate { op, preds }) => {
                 self.eval_pred_junction(*op, preds, inverted)
             }
-            Opaque(OpaquePredicate { op, exprs }) => self.eval_pred_opaque(op, exprs, inverted),
-            Unknown(_) => None, // not supported by definition
+            Pred::Opaque(OpaquePredicate { op, exprs }) => {
+                self.eval_pred_opaque(op, exprs, inverted)
+            }
+            Pred::Unknown(_) => None, // not supported by definition
         }
     }
 
@@ -495,9 +515,8 @@ pub trait KernelPredicateEvaluator {
     /// WARNING: Not an idempotent transform. If data skipping eval produces a sql predicate,
     /// evaluating the result with sql semantics has undefined behavior.
     fn eval_pred_sql_where(&self, pred: &Pred, inverted: bool) -> Option<Self::Output> {
-        use Pred::*;
         match pred {
-            Junction(JunctionPredicate { op, preds }) => {
+            Pred::Junction(JunctionPredicate { op, preds }) => {
                 // Recursively invoke `eval_pred_sql_where` instead of the usual `eval_pred` for
                 // AND/OR.
                 let mut preds = preds
@@ -505,7 +524,7 @@ pub trait KernelPredicateEvaluator {
                     .map(|pred| self.eval_pred_sql_where(pred, inverted));
                 self.finish_eval_pred_junction(*op, &mut preds, inverted)
             }
-            Binary(BinaryPredicate { op, left, right }) if op.is_null_intolerant() => {
+            Pred::Binary(BinaryPredicate { op, left, right }) if op.is_null_intolerant() => {
                 // Perform a nullsafe comparison instead of the usual `eval_pred_binary`
                 let mut preds = [
                     self.eval_pred_unary(UnaryPredicateOp::IsNull, left, true),
@@ -515,8 +534,8 @@ pub trait KernelPredicateEvaluator {
                 .into_iter();
                 self.finish_eval_pred_junction(JunctionPredicateOp::And, &mut preds, false)
             }
-            Not(pred) => self.eval_pred_sql_where(pred, !inverted),
-            BooleanExpression(Expr::Column(col)) => {
+            Pred::Not(pred) => self.eval_pred_sql_where(pred, !inverted),
+            Pred::BooleanExpression(Expr::Column(col)) => {
                 // Perform a nullsafe comparison instead of the usual `eval_pred_column`
                 let mut preds = [
                     self.eval_pred_is_null(col, true),
@@ -525,7 +544,9 @@ pub trait KernelPredicateEvaluator {
                 .into_iter();
                 self.finish_eval_pred_junction(JunctionPredicateOp::And, &mut preds, false)
             }
-            BooleanExpression(Expr::Predicate(pred)) => self.eval_pred_sql_where(pred, inverted),
+            Pred::BooleanExpression(Expr::Predicate(pred)) => {
+                self.eval_pred_sql_where(pred, inverted)
+            }
             // Process all remaining predicates normally, because they are not proven safe. Indeed,
             // predicates like DISTINCT and IS [NOT] NULL are known-unsafe under SQL semantics:
             //
@@ -605,12 +626,17 @@ impl KernelPredicateEvaluatorDefaults {
         right: &Scalar,
         inverted: bool,
     ) -> Option<bool> {
-        use BinaryPredicateOp::*;
         match op {
-            Equal => Self::partial_cmp_scalars(Ordering::Equal, left, right, inverted),
-            LessThan => Self::partial_cmp_scalars(Ordering::Less, left, right, inverted),
-            GreaterThan => Self::partial_cmp_scalars(Ordering::Greater, left, right, inverted),
-            Distinct | In => {
+            BinaryPredicateOp::Equal => {
+                Self::partial_cmp_scalars(Ordering::Equal, left, right, inverted)
+            }
+            BinaryPredicateOp::LessThan => {
+                Self::partial_cmp_scalars(Ordering::Less, left, right, inverted)
+            }
+            BinaryPredicateOp::GreaterThan => {
+                Self::partial_cmp_scalars(Ordering::Greater, left, right, inverted)
+            }
+            BinaryPredicateOp::Distinct | BinaryPredicateOp::In => {
                 trace!("Unsupported binary operator: {left:?} {op:?} {right:?}");
                 None
             }

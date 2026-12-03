@@ -162,7 +162,7 @@ mod tests {
 
         // Commit 0: CREATE TABLE (protocol + metadata) with "domainC" in the same commit.
         // The domainMetadata writer feature is enabled so domain metadata actions are valid.
-        let _ = create_table_txn(
+        create_table_txn(
             url.as_str(),
             schema_ref! {
                 nullable "id": INTEGER,
@@ -175,18 +175,20 @@ mod tests {
         .build(&engine, Box::new(FileSystemCommitter::new()))
         .unwrap()
         .commit(&engine)
-        .unwrap();
+        .unwrap()
+        .unwrap_committed();
 
         // Commit 1: add domainA and domainB via an existing-table transaction.
         let snapshot = Snapshot::builder_for(url.clone()).build(&engine).unwrap();
-        let _ = snapshot
+        snapshot
             .update_table(UpdateTableOperation::Write, "test-engine", true)
             .with_domain_metadata("domainA", "cfgA")
             .with_domain_metadata("domainB", "cfgB")
             .build(&engine, Box::new(FileSystemCommitter::new()))
             .unwrap()
             .commit(&engine)
-            .unwrap();
+            .unwrap()
+            .unwrap_committed();
 
         let snapshot = Snapshot::builder_for(url).build(&engine).unwrap();
         (engine, snapshot)
@@ -328,13 +330,14 @@ mod tests {
     fn build_log_with_tombstone() -> (impl crate::Engine, std::sync::Arc<Snapshot>) {
         let (engine, snapshot) = build_two_commit_log();
         let table_root = snapshot.table_root().clone();
-        let _ = snapshot
+        snapshot
             .update_table(UpdateTableOperation::Write, "test-engine", true)
             .with_domain_metadata_removed("domainA")
             .build(&engine, Box::new(FileSystemCommitter::new()))
             .unwrap()
             .commit(&engine)
-            .unwrap();
+            .unwrap()
+            .unwrap_committed();
         let snapshot = Snapshot::builder_for(table_root).build(&engine).unwrap();
         (engine, snapshot)
     }

@@ -204,8 +204,7 @@ async fn put_impl(
 /// Native async implementation for delete.
 async fn delete_impl(store: Arc<DynObjectStore>, path: Path) -> KernelResult<()> {
     match store.delete(&path).await {
-        Ok(()) => Ok(()),
-        Err(object_store::Error::NotFound { .. }) => Ok(()),
+        Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
         Err(e) => Err(e.into()),
     }
 }
@@ -314,9 +313,9 @@ impl<E: TaskExecutor> StorageHandler for ObjectStoreStorageHandler<E> {
 fn supports_ordered_listing(url: &Url) -> bool {
     !((url.scheme() == "file")
         // S3 Directory Buckets
-        || url.domain().map(|d| d.contains("--x-s3")).unwrap_or(false)
+        || url.domain().is_some_and(|d| d.contains("--x-s3"))
         // S3 Directory Bucket Access Points
-        || url.domain().map(|d| d.contains("-xa-s3")).unwrap_or(false))
+        || url.domain().is_some_and(|d| d.contains("-xa-s3")))
 }
 
 #[cfg(test)]

@@ -60,6 +60,8 @@ async fn main() -> ExitCode {
 
 // TODO: Update the example once official write APIs are introduced (issue#1123)
 async fn try_main() -> delta_kernel::Result<()> {
+    use delta_kernel_default_engine::storage::store_from_url;
+
     let cli = Cli::parse_with_examples(env!("CARGO_PKG_NAME"), "Write", "write", "");
 
     // Check if path is a directory and if not, create it
@@ -76,7 +78,6 @@ async fn try_main() -> delta_kernel::Result<()> {
     println!("Using Delta table at: {url}");
 
     // Get the engine for local filesystem
-    use delta_kernel_default_engine::storage::store_from_url;
     let engine = DefaultEngineBuilder::new(store_from_url(&url)?).build();
 
     // Create or get the table

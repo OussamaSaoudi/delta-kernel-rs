@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::credentials::StorageCredential;
+use crate::error::{Error as CatalogError, Result as CatalogResult};
 
 // ============================================================================
 // update_table: typed requirements + updates
@@ -114,18 +115,18 @@ impl UpdateTableRequest {
     pub fn new(
         requirements: Vec<DeltaTableRequirement>,
         updates: Vec<DeltaTableUpdate>,
-    ) -> crate::error::Result<Self> {
+    ) -> CatalogResult<Self> {
         let num_requirements = |is_variant: fn(&DeltaTableRequirement) -> bool| {
             requirements.iter().filter(|r| is_variant(r)).count()
         };
         if num_requirements(|r| matches!(r, DeltaTableRequirement::AssertTableUuid { .. })) > 1 {
-            return Err(crate::error::Error::Generic(
+            return Err(CatalogError::Generic(
                 "update_table request must not contain more than one AssertTableUuid requirement"
                     .to_string(),
             ));
         }
         if num_requirements(|r| matches!(r, DeltaTableRequirement::AssertEtag { .. })) > 1 {
-            return Err(crate::error::Error::Generic(
+            return Err(CatalogError::Generic(
                 "update_table request must not contain more than one AssertEtag requirement"
                     .to_string(),
             ));
@@ -134,12 +135,12 @@ impl UpdateTableRequest {
             updates.iter().filter(|u| is_variant(u)).count()
         };
         if num_updates(|u| matches!(u, DeltaTableUpdate::AddCommit { .. })) > 1 {
-            return Err(crate::error::Error::Generic(
+            return Err(CatalogError::Generic(
                 "update_table request must not contain more than one AddCommit update".to_string(),
             ));
         }
         if num_updates(|u| matches!(u, DeltaTableUpdate::SetLatestBackfilledVersion { .. })) > 1 {
-            return Err(crate::error::Error::Generic(
+            return Err(CatalogError::Generic(
                 "update_table request must not contain more than one SetLatestBackfilledVersion \
                  update"
                     .to_string(),
@@ -156,7 +157,7 @@ impl UpdateTableRequest {
     pub fn table_uuid(&self) -> Option<&str> {
         self.requirements.iter().find_map(|r| match r {
             DeltaTableRequirement::AssertTableUuid { uuid } => Some(uuid.as_str()),
-            _ => None,
+            DeltaTableRequirement::AssertEtag { .. } => None,
         })
     }
 
@@ -164,7 +165,7 @@ impl UpdateTableRequest {
     pub fn staged_commit(&self) -> Option<&Commit> {
         self.updates.iter().find_map(|u| match u {
             DeltaTableUpdate::AddCommit { commit } => Some(commit),
-            _ => None,
+            DeltaTableUpdate::SetLatestBackfilledVersion { .. } => None,
         })
     }
 
@@ -174,7 +175,7 @@ impl UpdateTableRequest {
             DeltaTableUpdate::SetLatestBackfilledVersion {
                 latest_published_version,
             } => Some(*latest_published_version),
-            _ => None,
+            DeltaTableUpdate::AddCommit { .. } => None,
         })
     }
 }
@@ -409,6 +410,7 @@ pub struct FileSizeHistogram {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]

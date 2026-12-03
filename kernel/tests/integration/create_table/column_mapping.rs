@@ -97,7 +97,7 @@ pub(super) fn assert_column_mapping_config(snapshot: &Snapshot, expected_mode: C
             let expected_max_id = snapshot
                 .schema()
                 .fields()
-                .flat_map(|f| f.collect_column_mapping_ids())
+                .flat_map(StructField::collect_column_mapping_ids)
                 .max()
                 .expect("CM-enabled table must have at least one column mapping id");
             let max_id_str = expected_max_id.to_string();
@@ -105,7 +105,7 @@ pub(super) fn assert_column_mapping_config(snapshot: &Snapshot, expected_mode: C
             assert_eq!(
                 config
                     .get("delta.columnMapping.maxColumnId")
-                    .map(|s| s.as_str()),
+                    .map(String::as_str),
                 Some(max_id_str.as_str()),
                 "maxColumnId should equal the largest column mapping id in the schema ({expected_max_id})"
             );
@@ -235,10 +235,11 @@ fn test_column_mapping_feature_only_without_mode() -> delta_kernel::Result<()> {
     let schema = simple_schema()?;
 
     // Create table with ONLY the feature flag, no delta.columnMapping.mode
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.columnMapping", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -361,11 +362,12 @@ fn test_create_clustered_table_with_column_mapping(
     let schema = simple_schema()?;
 
     // Create clustered table with column mapping enabled
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.columnMapping.mode", "name")])
         .with_data_layout(DataLayout::clustered(clustering_cols.iter().copied()))
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Load snapshot (validates column mapping annotations on read)
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
@@ -545,13 +547,14 @@ fn test_create_clustered_table_nested_with_column_mapping(
         .map(|p| ColumnName::new(p.iter().copied()))
         .collect();
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.columnMapping.mode", cm_mode)])
         .with_data_layout(DataLayout::Clustered {
             columns: expected_cols.clone(),
         })
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -609,11 +612,12 @@ fn test_partitioned_table_stores_logical_column_names_with_column_mapping(
     let (_temp_dir, table_path, engine) = test_table_setup()?;
     let schema = super::partition_test_schema()?;
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.columnMapping.mode", "name")])
         .with_data_layout(DataLayout::partitioned(partition_cols.iter().copied()))
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;

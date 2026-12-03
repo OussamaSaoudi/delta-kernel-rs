@@ -512,13 +512,7 @@ mod tests {
                     .fields()
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, field)| {
-                        if field.name() != "_commit_timestamp" {
-                            Some(i)
-                        } else {
-                            None
-                        }
-                    })
+                    .filter_map(|(i, field)| (field.name() != "_commit_timestamp").then_some(i))
                     .collect();
 
                 let columns: Vec<ArrayRef> = keep_indices

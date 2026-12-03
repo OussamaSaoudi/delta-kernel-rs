@@ -59,7 +59,6 @@ impl Scalar {
     // (possibly NULL) entries in order to preserve consistent row counts between the struct and its
     // fields.
     fn append_to(&self, builder: &mut dyn ArrayBuilder, num_rows: usize) -> KernelResult<()> {
-        use Scalar::*;
         macro_rules! builder_as {
             ($t:ty) => {{
                 builder.as_any_mut().downcast_mut::<$t>().ok_or_else(|| {
@@ -91,25 +90,25 @@ impl Scalar {
         }
 
         match self {
-            Integer(val) => append_val_n_as!(array::Int32Builder, *val),
-            Long(val) => append_val_n_as!(array::Int64Builder, *val),
-            Short(val) => append_val_n_as!(array::Int16Builder, *val),
-            Byte(val) => append_val_n_as!(array::Int8Builder, *val),
-            Float(val) => append_val_n_as!(array::Float32Builder, *val),
-            Double(val) => append_val_n_as!(array::Float64Builder, *val),
-            String(val) => append_val_as!(array::StringBuilder, val),
-            Boolean(val) => builder_as!(array::BooleanBuilder).append_n(num_rows, *val),
-            Timestamp(val) | TimestampNtz(val) => {
+            Scalar::Integer(val) => append_val_n_as!(array::Int32Builder, *val),
+            Scalar::Long(val) => append_val_n_as!(array::Int64Builder, *val),
+            Scalar::Short(val) => append_val_n_as!(array::Int16Builder, *val),
+            Scalar::Byte(val) => append_val_n_as!(array::Int8Builder, *val),
+            Scalar::Float(val) => append_val_n_as!(array::Float32Builder, *val),
+            Scalar::Double(val) => append_val_n_as!(array::Float64Builder, *val),
+            Scalar::String(val) => append_val_as!(array::StringBuilder, val),
+            Scalar::Boolean(val) => builder_as!(array::BooleanBuilder).append_n(num_rows, *val),
+            Scalar::Timestamp(val) | Scalar::TimestampNtz(val) => {
                 // timezone was already set at builder construction time
                 append_val_n_as!(array::TimestampMicrosecondBuilder, *val)
             }
-            IntervalYearMonth(val) => append_val_n_as!(array::Int32Builder, val.months()),
-            IntervalDayTime(val) => append_val_n_as!(array::Int64Builder, val.micros()),
-            Date(val) => append_val_n_as!(array::Date32Builder, *val),
-            Binary(val) => append_val_as!(array::BinaryBuilder, val),
+            Scalar::IntervalYearMonth(val) => append_val_n_as!(array::Int32Builder, val.months()),
+            Scalar::IntervalDayTime(val) => append_val_n_as!(array::Int64Builder, val.micros()),
+            Scalar::Date(val) => append_val_n_as!(array::Date32Builder, *val),
+            Scalar::Binary(val) => append_val_as!(array::BinaryBuilder, val),
             // precision and scale were already set at builder construction time
-            Decimal(val) => append_val_n_as!(array::Decimal128Builder, val.bits()),
-            Struct(data) => {
+            Scalar::Decimal(val) => append_val_n_as!(array::Decimal128Builder, val.bits()),
+            Scalar::Struct(data) => {
                 let builder = builder_as!(array::StructBuilder);
                 require!(
                     builder.num_fields() == data.fields().len(),
@@ -124,7 +123,7 @@ impl Scalar {
                     builder.append(true);
                 }
             }
-            Array(data) => {
+            Scalar::Array(data) => {
                 let builder = builder_as!(array::ListBuilder<Box<dyn ArrayBuilder>>);
                 for _ in 0..num_rows {
                     for value in data.array_elements() {
@@ -133,7 +132,7 @@ impl Scalar {
                     builder.append(true);
                 }
             }
-            Map(data) => {
+            Scalar::Map(data) => {
                 let builder =
                     builder_as!(array::MapBuilder<Box<dyn ArrayBuilder>, Box<dyn ArrayBuilder>>);
                 for _ in 0..num_rows {
@@ -144,7 +143,7 @@ impl Scalar {
                     builder.append(true)?;
                 }
             }
-            Null(data_type) => Self::append_null(builder, data_type, num_rows)?,
+            Scalar::Null(data_type) => Self::append_null(builder, data_type, num_rows)?,
         }
 
         Ok(())
@@ -486,26 +485,36 @@ fn primitive_types_compatible(expected: &PrimitiveType, data_type: &ArrowDataTyp
         (
             PrimitiveType::String,
             ArrowDataType::Utf8 | ArrowDataType::LargeUtf8 | ArrowDataType::Utf8View,
-        ) => true,
-        (PrimitiveType::Long, ArrowDataType::Int64 | ArrowDataType::UInt64) => true,
-        (PrimitiveType::Integer, ArrowDataType::Int32 | ArrowDataType::UInt32) => true,
-        (PrimitiveType::Short, ArrowDataType::Int16 | ArrowDataType::UInt16) => true,
-        (PrimitiveType::Byte, ArrowDataType::Int8 | ArrowDataType::UInt8) => true,
-        (PrimitiveType::Float, ArrowDataType::Float32) => true,
-        (PrimitiveType::Double, ArrowDataType::Float64) => true,
-        (PrimitiveType::Boolean, ArrowDataType::Boolean) => true,
-        (
+        )
+        | (PrimitiveType::Long, ArrowDataType::Int64 | ArrowDataType::UInt64)
+        | (PrimitiveType::Integer, ArrowDataType::Int32 | ArrowDataType::UInt32)
+        | (PrimitiveType::Short, ArrowDataType::Int16 | ArrowDataType::UInt16)
+        | (PrimitiveType::Byte, ArrowDataType::Int8 | ArrowDataType::UInt8)
+        | (PrimitiveType::Float, ArrowDataType::Float32)
+        | (PrimitiveType::Double, ArrowDataType::Float64)
+        | (PrimitiveType::Boolean, ArrowDataType::Boolean)
+        | (
             PrimitiveType::Binary,
             ArrowDataType::Binary
             | ArrowDataType::FixedSizeBinary(_)
             | ArrowDataType::LargeBinary
             | ArrowDataType::BinaryView,
-        ) => true,
+        )
+        | (PrimitiveType::Date, ArrowDataType::Date32 | ArrowDataType::Date64)
+        | (
+            PrimitiveType::TimestampNtz,
+            ArrowDataType::Timestamp(
+                TimeUnit::Millisecond | TimeUnit::Microsecond | TimeUnit::Nanosecond,
+                None,
+            ),
+        )
+        | (PrimitiveType::Void, ArrowDataType::Null)
+        | (PrimitiveType::IntervalYearMonth(_), ArrowDataType::Int32 | ArrowDataType::UInt32)
+        | (PrimitiveType::IntervalDayTime(_), ArrowDataType::Int64 | ArrowDataType::UInt64) => true,
         (PrimitiveType::Decimal(expected), ArrowDataType::Decimal128(precision, scale)) => {
             *precision == expected.precision()
                 && u8::try_from(*scale).is_ok_and(|scale| scale == expected.scale())
         }
-        (PrimitiveType::Date, ArrowDataType::Date32 | ArrowDataType::Date64) => true,
         (
             PrimitiveType::Timestamp,
             ArrowDataType::Timestamp(
@@ -513,16 +522,6 @@ fn primitive_types_compatible(expected: &PrimitiveType, data_type: &ArrowDataTyp
                 Some(timezone),
             ),
         ) => timezone.eq_ignore_ascii_case("utc"),
-        (
-            PrimitiveType::TimestampNtz,
-            ArrowDataType::Timestamp(
-                TimeUnit::Millisecond | TimeUnit::Microsecond | TimeUnit::Nanosecond,
-                None,
-            ),
-        ) => true,
-        (PrimitiveType::Void, ArrowDataType::Null) => true,
-        (PrimitiveType::IntervalYearMonth(_), ArrowDataType::Int32 | ArrowDataType::UInt32) => true,
-        (PrimitiveType::IntervalDayTime(_), ArrowDataType::Int64 | ArrowDataType::UInt64) => true,
         _ => false,
     }
 }

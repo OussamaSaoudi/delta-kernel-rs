@@ -62,7 +62,7 @@ fn test_v2_checkpoint_with_table(
 fn to_string_vec(string_slice_vec: Vec<&str>) -> Vec<String> {
     string_slice_vec
         .into_iter()
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
         .collect()
 }
 
@@ -263,10 +263,11 @@ async fn test_v2_checkpoint_parquet_write() -> delta_kernel::Result<()> {
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
 
     let schema = schema_ref! { nullable "value": INTEGER };
-    let _ = create_table(&table_path, schema.clone(), "Test/1.0", true)
+    create_table(&table_path, schema.clone(), "Test/1.0", true)
         .with_table_properties([("delta.feature.v2Checkpoint", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Commit an add action via the transaction API so the checkpoint has action batches
     let snapshot0 = Snapshot::builder_for(table_url.clone()).build(engine.as_ref())?;
@@ -781,9 +782,10 @@ async fn test_checkpoint_spec_rejected(
     if enable_v2checkpoint {
         builder = builder.with_table_properties([("delta.feature.v2Checkpoint", "supported")]);
     }
-    let _ = builder
+    builder
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
 
@@ -808,10 +810,11 @@ async fn test_v2_sidecar_checkpoint_with_no_file_actions() -> delta_kernel::Resu
     let schema = schema_ref! { nullable "value": INTEGER };
 
     // v2 table, no data commits -> only protocol + metadata at version 0.
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.v2Checkpoint", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
     let version = snapshot.version();
@@ -897,13 +900,14 @@ async fn v2_table_with_domain_metadata_and_txn<E: TaskExecutor>(
         },
     };
 
-    let _ = create_table(table_path, schema.clone(), "Test/1.0", true)
+    create_table(table_path, schema.clone(), "Test/1.0", true)
         .with_table_properties([
             ("delta.feature.v2Checkpoint", "supported"),
             ("delta.feature.domainMetadata", "supported"),
         ])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Insert 8 files (one per commit) -> ids 1..=8
     let mut snapshot = Snapshot::builder_for(table_url.clone()).build(engine.as_ref())?;
@@ -1134,12 +1138,10 @@ fn assert_sidecars_contain_only_file_actions(
 
         let adds = sidecar_batch
             .column_by_name("add")
-            .map(|c| valid_row_indices(c, sidecar_batch.num_rows()).len())
-            .unwrap_or(0);
+            .map_or(0, |c| valid_row_indices(c, sidecar_batch.num_rows()).len());
         let removes = sidecar_batch
             .column_by_name("remove")
-            .map(|c| valid_row_indices(c, sidecar_batch.num_rows()).len())
-            .unwrap_or(0);
+            .map_or(0, |c| valid_row_indices(c, sidecar_batch.num_rows()).len());
         per_sidecar_counts.push((adds, removes));
     }
     per_sidecar_counts.sort();
@@ -1160,14 +1162,15 @@ async fn create_partitioned_stats_table<E: TaskExecutor>(
         nullable "part_key": STRING,
     };
 
-    let _ = create_table(table_path, schema.clone(), "Test/1.0", true)
+    create_table(table_path, schema.clone(), "Test/1.0", true)
         .with_table_properties([
             ("delta.feature.v2Checkpoint", "supported"),
             ("delta.checkpoint.writeStatsAsStruct", "true"),
         ])
         .with_data_layout(DataLayout::partitioned(["part_key"]))
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let data_schema = schema! {
         nullable "id": LONG,
@@ -1448,7 +1451,7 @@ async fn test_v2_sidecar_preserves_dv_and_row_tracking_on_add() -> delta_kernel:
     let schema = get_simple_schema();
 
     // === Step 1: Create v2 + DV + row-tracking table. ===
-    let _ = create_table(&table_path, schema.clone(), "Test/1.0", true)
+    create_table(&table_path, schema.clone(), "Test/1.0", true)
         .with_table_properties([
             ("delta.feature.v2Checkpoint", "supported"),
             ("delta.feature.deletionVectors", "supported"),
@@ -1456,7 +1459,8 @@ async fn test_v2_sidecar_preserves_dv_and_row_tracking_on_add() -> delta_kernel:
             ("delta.enableRowTracking", "true"),
         ])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // === Step 2: Append one batch. ===
     let snapshot = Snapshot::builder_for(table_url.clone()).build(engine.as_ref())?;
@@ -1521,7 +1525,7 @@ async fn test_v2_sidecar_preserves_dv_and_row_tracking_on_add() -> delta_kernel:
     let row = live[0];
 
     // Closures that read a leaf value at the given field path under `add`.
-    let path_to_vec = |path: &[&str]| path.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let path_to_vec = |path: &[&str]| path.iter().map(ToString::to_string).collect::<Vec<_>>();
     let read_str = |path| resolve_struct_field::<StringArray>(add, &path_to_vec(path)).value(row);
     let read_i32 = |path| resolve_struct_field::<Int32Array>(add, &path_to_vec(path)).value(row);
     let read_i64 = |path| resolve_struct_field::<Int64Array>(add, &path_to_vec(path)).value(row);
@@ -1553,13 +1557,14 @@ async fn test_v2_sidecar_default_hint_splits_at_50k() -> delta_kernel::Result<()
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
 
     // === Step 1: Create v2Checkpoint table. ===
-    let _ = create_table(&table_path, get_simple_schema(), "Test/1.0", true)
+    create_table(&table_path, get_simple_schema(), "Test/1.0", true)
         .with_table_properties([("delta.feature.v2Checkpoint", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // === Step 2: Run 60 commits of 1_000 synthetic adds each (60_000 total). ===
-    let mut snapshot = Snapshot::builder_for(table_url.clone()).build(engine.as_ref())?;
+    let mut snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
     for c in 0..COMMITS {
         let mut txn = begin_transaction_with(
             snapshot,
@@ -1668,9 +1673,10 @@ async fn build_v2_table_with_feature<E: TaskExecutor>(
     if let Some(layout) = layout {
         builder = builder.with_data_layout(layout);
     }
-    let _ = builder
+    builder
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // For partitioned tables, the data batches must NOT include the partition column --
     // the partition value is supplied separately in `partition_values`.
@@ -1723,10 +1729,11 @@ async fn snapshot_selects_uuid_checkpoint_over_classic_at_one_version() -> delta
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
 
     let schema = schema_ref! { nullable "value": INTEGER };
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.v2Checkpoint", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot0 = Snapshot::builder_for(table_url.clone()).build(engine.as_ref())?;
     let snapshot = insert_data(
@@ -1793,7 +1800,7 @@ async fn snapshot_selects_uuid_checkpoint_over_classic_at_one_version() -> delta
     let scan = snapshot.scan_builder().build()?;
     let rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|b| b.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(rows, 3);
 

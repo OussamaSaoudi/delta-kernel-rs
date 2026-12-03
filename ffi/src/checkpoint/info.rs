@@ -171,7 +171,10 @@ pub(super) mod tests {
     use url::Url;
 
     use super::*;
-    use crate::ffi_test_utils::{TEST_ERROR_ALLOCATORS, ok_or_panic};
+    use crate::error::FFIKernelError;
+    use crate::ffi_test_utils::{
+        TEST_ERROR_ALLOCATORS, assert_extern_result_error_contains, ok_or_panic,
+    };
     use crate::{TryFromStringSlice, engine_to_handle, free_engine, free_snapshot};
 
     #[derive(Default)]
@@ -231,11 +234,7 @@ pub(super) mod tests {
 
             // Then: success delivers one callback; a failure delivers none and can retry.
             if invalid_size {
-                crate::ffi_test_utils::assert_extern_result_error_contains(
-                    result,
-                    crate::error::FFIKernelError::GenericError,
-                    "size",
-                );
+                assert_extern_result_error_contains(result, FFIKernelError::GenericError, "size");
                 assert_eq!(captured.visits, 0);
             } else {
                 assert!(ok_or_panic(result));

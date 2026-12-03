@@ -1010,9 +1010,10 @@ fn create_partitioned_table(
         builder =
             builder.with_table_properties([("delta.columnMapping.mode", cm_mode_str(cm_mode))]);
     }
-    let _ = builder
+    builder
         .build(engine, Box::new(FileSystemCommitter::new()))?
-        .commit(engine)?;
+        .commit(engine)?
+        .unwrap_committed();
     Ok(Snapshot::builder_for(table_path).build(engine)?)
 }
 
@@ -1198,11 +1199,12 @@ async fn test_materialized_partition_columns_excluded_from_stats()
     };
 
     let (_tmp_dir, table_path, engine) = test_table_setup_mt()?;
-    let _ = create_table(&table_path, table_schema.clone(), "test/1.0", true)
+    create_table(&table_path, table_schema.clone(), "test/1.0", true)
         .with_data_layout(DataLayout::partitioned([partition_col]))
         .with_table_properties([("delta.feature.materializePartitionColumns", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let mut txn = test_utils::load_and_begin_transaction_with(
         &table_path,
@@ -1282,14 +1284,15 @@ async fn test_materialize_partition_columns_e2e(
     };
 
     let (_tmp_dir, table_path, engine) = test_table_setup_mt()?;
-    let _ = create_table(&table_path, table_schema, "test/1.0", true)
+    create_table(&table_path, table_schema, "test/1.0", true)
         .with_data_layout(DataLayout::partitioned(["p1", "p2"]))
         .with_table_properties([
             ("delta.feature.materializePartitionColumns", "supported"),
             ("delta.columnMapping.mode", cm),
         ])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
 
     // Data schema excludes partition columns.
@@ -1397,11 +1400,12 @@ async fn test_materialize_partition_columns_e2e(
 async fn test_materialize_all_primitive_partition_types() -> Result<(), Box<dyn std::error::Error>>
 {
     let (_tmp_dir, table_path, engine) = test_table_setup_mt()?;
-    let _ = create_table(&table_path, all_types_schema(), "test/1.0", true)
+    create_table(&table_path, all_types_schema(), "test/1.0", true)
         .with_data_layout(DataLayout::partitioned(PARTITION_COLS.iter().copied()))
         .with_table_properties([("delta.feature.materializePartitionColumns", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
 
     // Data schema excludes partition columns.
@@ -1459,11 +1463,12 @@ async fn test_input_data_with_partition_column_errors(
     if materialized {
         properties.push(("delta.feature.materializePartitionColumns", "supported"));
     }
-    let _ = create_table(&table_path, table_schema.clone(), "test/1.0", true)
+    create_table(&table_path, table_schema.clone(), "test/1.0", true)
         .with_data_layout(DataLayout::partitioned([partition_col]))
         .with_table_properties(properties)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let txn = test_utils::load_and_begin_transaction_with(
         &table_path,
@@ -1566,11 +1571,12 @@ async fn test_partition_null_validation(
     if materialized {
         properties.push(("delta.feature.materializePartitionColumns", "supported"));
     }
-    let _ = create_table(&table_path, schema, "test/1.0", true)
+    create_table(&table_path, schema, "test/1.0", true)
         .with_data_layout(DataLayout::partitioned(["p"]))
         .with_table_properties(properties)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
 
     let txn = test_utils::begin_transaction_with(

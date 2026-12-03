@@ -135,7 +135,7 @@ async fn test_multiple_commits_with_relative_paths_all_readable()
 
     let scan = snapshot.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine)?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 6);
 
     Ok(())

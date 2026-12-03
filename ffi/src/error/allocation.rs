@@ -191,7 +191,11 @@ mod tests {
     use rstest::rstest;
 
     use super::{DeltaErrorInfo, ErrorAllocators, KernelErrorInfo};
+    #[cfg(feature = "default-engine-base")]
+    use crate::builder_with_option;
     use crate::error::{AllocateError, ExternResult, IntoExternResult};
+    #[cfg(feature = "default-engine-base")]
+    use crate::get_engine_builder;
     use crate::{
         ExternEngine, KernelStringSlice, OptionalValue, allocate_kernel_string, kernel_string_slice,
     };
@@ -382,7 +386,7 @@ mod tests {
                 ("code".into(), "MissingVersionError".into()),
                 ("message".into(), error.to_string()),
             ],
-            _ => [
+            Error::Delta(_) | _ => [
                 ("condition", "DELTA_VERSIONS_NOT_CONTIGUOUS"),
                 ("sql_state", "KD00C"),
                 ("versionList", "10,12\0東京"),
@@ -405,7 +409,7 @@ mod tests {
             Error::Delta(error) if error.backtrace().status() == BacktraceStatus::Captured => {
                 Some(error.backtrace().to_string())
             }
-            _ => None,
+            Error::Delta(_) | Error::Kernel(_) | _ => None,
         };
         let result: ExternResult<()> = match (entry_point, error) {
             (EntryPoint::Kernel, Error::Kernel(error)) => {
@@ -555,8 +559,7 @@ mod tests {
                 allocate_kernel_error: kernel,
                 allocate_delta_error: delta,
             };
-            let result =
-                unsafe { crate::get_engine_builder(kernel_string_slice!(path), &allocators) };
+            let result = unsafe { get_engine_builder(kernel_string_slice!(path), &allocators) };
             let ExternResult::Ok(builder) = result else {
                 panic!("expected a builder")
             };
@@ -567,9 +570,8 @@ mod tests {
             ptr: bytes.as_ptr().cast(),
             len: bytes.len(),
         };
-        let result = unsafe {
-            crate::builder_with_option(builder, invalid_utf8, kernel_string_slice!(value))
-        };
+        let result =
+            unsafe { builder_with_option(builder, invalid_utf8, kernel_string_slice!(value)) };
         let ExternResult::Err(pointer) = result else {
             panic!("expected invalid UTF-8 error")
         };

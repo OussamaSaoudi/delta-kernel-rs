@@ -53,8 +53,6 @@ fn test_cast_stays_unknown_for_parquet_stats() {
 /// Tests apply_junction and apply_scalar
 #[test]
 fn test_junctions() {
-    use JunctionPredicateOp::*;
-
     let test_cases = &[
         // Every combo of 0, 1 and 2 inputs
         (&[] as &[Option<bool>], TRUE, FALSE),
@@ -109,22 +107,22 @@ fn test_junctions() {
             .collect();
 
         expect_eq!(
-            filter.eval_pred_junction(And, &inputs, false),
+            filter.eval_pred_junction(JunctionPredicateOp::And, &inputs, false),
             *expect_and,
             "AND({inputs:?})"
         );
         expect_eq!(
-            filter.eval_pred_junction(Or, &inputs, false),
+            filter.eval_pred_junction(JunctionPredicateOp::Or, &inputs, false),
             *expect_or,
             "OR({inputs:?})"
         );
         expect_eq!(
-            filter.eval_pred_junction(And, &inputs, true),
+            filter.eval_pred_junction(JunctionPredicateOp::And, &inputs, true),
             expect_and.map(|val| !val),
             "NOT(AND({inputs:?}))"
         );
         expect_eq!(
-            filter.eval_pred_junction(Or, &inputs, true),
+            filter.eval_pred_junction(JunctionPredicateOp::Or, &inputs, true),
             expect_or.map(|val| !val),
             "NOT(OR({inputs:?}))"
         );

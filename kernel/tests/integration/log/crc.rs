@@ -70,9 +70,10 @@ async fn test_get_file_stats_no_crc() -> delta_kernel::Result<()> {
         nullable "value": STRING,
     };
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -160,9 +161,10 @@ async fn test_get_all_files_no_crc() -> delta_kernel::Result<()> {
         nullable "value": STRING,
     };
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -359,9 +361,10 @@ async fn test_snapshot_loads_when_crc_at_version_is_corrupt() -> delta_kernel::R
     let (_temp_dir, table_path, engine) = test_table_setup()?;
 
     let schema = schema_ref! { nullable "id": INTEGER };
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Plant a garbage CRC file at the table version.
     let crc_path = _temp_dir.path().join("_delta_log/00000000000000000000.crc");
@@ -420,9 +423,10 @@ async fn test_crc_returns_none_when_no_crc() -> delta_kernel::Result<()> {
 
     let schema = schema_ref! { nullable "id": INTEGER };
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -1785,7 +1789,7 @@ async fn test_partial_dm_serves_hits_and_falls_through_for_misses() -> delta_ker
 
     // v1: post-commit chain accumulates DM into `Partial(map)`.
     let committed = begin_transaction_with(
-        snapshot_v0.clone(),
+        snapshot_v0,
         engine.as_ref(),
         delta_kernel::transaction::UpdateTableOperation::Write,
         "test-engine",
@@ -2022,7 +2026,6 @@ async fn test_partial_set_txn_serves_hits_and_falls_through_for_misses() -> delt
 
     // v2: commit with my-app=1; post-commit CRC accumulates into Partial.
     let committed = snapshot_v1_reloaded
-        .clone()
         .update_table(UpdateTableOperation::Write, "test-engine", true)
         .with_transaction_id("my-app", 1)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
@@ -2442,8 +2445,7 @@ async fn test_file_histogram_tracks_adds_and_removes_across_bins() -> delta_kern
         .array_windows()
         .enumerate()
         .find(|(_, [lo, hi])| large_size >= *lo && large_size < *hi)
-        .map(|(i, _)| i)
-        .unwrap_or(boundaries.len() - 1);
+        .map_or(boundaries.len() - 1, |(i, _)| i);
     assert_eq!(
         hist.file_counts()[large_bin],
         1,

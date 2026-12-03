@@ -117,7 +117,7 @@ async fn test_set_domain_metadata_errors() -> Result<(), Box<dyn std::error::Err
     )
     .await?;
 
-    let snapshot = Snapshot::builder_for(table_url.clone()).build(&engine)?;
+    let snapshot = Snapshot::builder_for(table_url).build(&engine)?;
 
     // System domain rejection
     let txn = begin_transaction(snapshot.clone(), &engine)?;
@@ -130,7 +130,7 @@ async fn test_set_domain_metadata_errors() -> Result<(), Box<dyn std::error::Err
     );
 
     // Duplicate domain rejection
-    let txn2 = begin_transaction(snapshot.clone(), &engine)?;
+    let txn2 = begin_transaction(snapshot, &engine)?;
     let res = txn2
         .with_domain_metadata("app.config".to_string(), "v1".to_string())
         .with_domain_metadata("app.config".to_string(), "v2".to_string())
@@ -165,7 +165,7 @@ async fn test_set_domain_metadata_unsupported_writer_feature()
     )
     .await?;
 
-    let snapshot = Snapshot::builder_for(table_url.clone()).build(&engine)?;
+    let snapshot = Snapshot::builder_for(table_url).build(&engine)?;
     let res = begin_transaction(snapshot, &engine)?
         .with_domain_metadata("app.config".to_string(), "test_config".to_string())
         .commit(&engine);
@@ -200,7 +200,7 @@ async fn test_remove_domain_metadata_unsupported_writer_feature()
     )
     .await?;
 
-    let snapshot = Snapshot::builder_for(table_url.clone()).build(&engine)?;
+    let snapshot = Snapshot::builder_for(table_url).build(&engine)?;
     let res = begin_transaction_with(
         snapshot,
         &engine,
@@ -243,9 +243,9 @@ async fn test_remove_domain_metadata_non_existent_domain() -> Result<(), Box<dyn
 
     // removing domain metadata that doesn't exist should NOT write a tombstone
     let txn = load_and_begin_transaction(table_url.clone(), &engine)?;
-    let _ = txn
-        .with_domain_metadata_removed(domain.to_string())
-        .commit(&engine)?;
+    txn.with_domain_metadata_removed(domain.to_string())
+        .commit(&engine)?
+        .unwrap_committed();
 
     let commit_data = store
         .get(&Path::from(format!(
@@ -293,7 +293,7 @@ async fn test_domain_metadata_set_remove_conflicts() -> Result<(), Box<dyn std::
     )
     .await?;
 
-    let snapshot = Snapshot::builder_for(table_url.clone()).build(&engine)?;
+    let snapshot = Snapshot::builder_for(table_url).build(&engine)?;
 
     // set then remove same domain
     let err = snapshot
@@ -333,7 +333,7 @@ async fn test_domain_metadata_set_remove_conflicts() -> Result<(), Box<dyn std::
 
     // remove system domain
     let err = begin_transaction_with(
-        snapshot.clone(),
+        snapshot,
         &engine,
         UpdateTableOperation::Write,
         "test-engine",
@@ -454,12 +454,12 @@ async fn test_domain_metadata_set_then_remove() -> Result<(), Box<dyn std::error
 
     // txn 1: set domain metadata
     let txn = load_and_begin_transaction(table_url.clone(), &engine)?;
-    let _ = txn
-        .with_domain_metadata(domain.to_string(), configuration.to_string())
-        .commit(&engine)?;
+    txn.with_domain_metadata(domain.to_string(), configuration.to_string())
+        .commit(&engine)?
+        .unwrap_committed();
 
     // txn 2: remove the same domain metadata
-    let _ = begin_transaction_with(
+    begin_transaction_with(
         Snapshot::builder_for(table_url.clone()).build(&engine)?,
         &engine,
         UpdateTableOperation::Write,
@@ -467,7 +467,8 @@ async fn test_domain_metadata_set_then_remove() -> Result<(), Box<dyn std::error
         true,
         |builder| builder.with_domain_metadata_removed(domain),
     )?
-    .commit(&engine)?;
+    .commit(&engine)?
+    .unwrap_committed();
 
     // verify removal commit preserves the previous configuration
     let commit_data = store

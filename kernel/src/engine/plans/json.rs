@@ -78,8 +78,8 @@ impl JsonHandler for PlanBasedJsonHandler {
 
 #[cfg(test)]
 mod tests {
-    // TODO(#2618): Refactor and share a test suite with sync engine tests.
 
+    // TODO(#2618): Refactor and share a test suite with sync engine tests.
     use std::io::Write as _;
     use std::sync::Arc;
 

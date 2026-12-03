@@ -293,23 +293,20 @@ pub(crate) fn build_rest_object_store(
 ) -> KernelResult<Arc<dyn ObjectStore>> {
     let config = rest.endpoint_config.clone();
 
-    let auth: Arc<dyn AuthHeaderProvider> = match rest.auth_callback {
-        Some(cb) => {
-            let provider = cb;
-            Arc::new(RefreshingHeaderProvider::new(move || {
-                provider.collect().map_err(|e| ObjectStoreError::Generic {
-                    store: "RestObjectStore",
-                    source: e.into(),
-                })
-            }))
-        }
-        None => {
-            let header_pairs = options.iter().filter_map(|(k, v)| {
-                k.strip_prefix(REST_BUILDER_OPTION_HEADER_PREFIX)
-                    .map(|name| (name.to_string(), v.clone()))
-            });
-            Arc::new(StaticHeaderProvider::from_pairs(header_pairs)?)
-        }
+    let auth: Arc<dyn AuthHeaderProvider> = if let Some(cb) = rest.auth_callback {
+        let provider = cb;
+        Arc::new(RefreshingHeaderProvider::new(move || {
+            provider.collect().map_err(|e| ObjectStoreError::Generic {
+                store: "RestObjectStore",
+                source: e.into(),
+            })
+        }))
+    } else {
+        let header_pairs = options.iter().filter_map(|(k, v)| {
+            k.strip_prefix(REST_BUILDER_OPTION_HEADER_PREFIX)
+                .map(|name| (name.to_string(), v.clone()))
+        });
+        Arc::new(StaticHeaderProvider::from_pairs(header_pairs)?)
     };
 
     let tls = rest_client_options(options)?;
@@ -383,6 +380,7 @@ fn parse_bool_option(key: &str, value: Option<&String>) -> KernelResult<bool> {
 
 #[cfg(test)]
 mod tests {
+
     use url::Url;
 
     use super::*;

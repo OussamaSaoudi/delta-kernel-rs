@@ -81,7 +81,7 @@ fn test_verify_written_size(
         );
     } else {
         assert!(
-            matches!(result, Err(crate::KernelError::Generic(_))),
+            matches!(result, Err(KernelError::Generic(_))),
             "expected KernelError::Generic for size mismatch, got {result:?}"
         );
     }
@@ -174,7 +174,7 @@ fn test_create_last_checkpoint_data() -> KernelResult<()> {
     let add_actions_counter = 75;
     let size_in_bytes: i64 = 1024 * 1024; // 1MB
     let (store, _) = new_in_memory_store();
-    let engine = SyncEngine::new_with_store(store.clone());
+    let engine = SyncEngine::new_with_store(store);
 
     // Create last checkpoint metadata
     let last_checkpoint_batch = create_last_checkpoint_data(
@@ -683,7 +683,7 @@ async fn test_no_checkpoint_on_unpublished_snapshot() -> Result<()> {
         last_modified: 0,
         size: 100,
     };
-    let snapshot = Snapshot::builder_for(table_root.clone())
+    let snapshot = Snapshot::builder_for(table_root)
         .with_log_tail(vec![LogPath::try_new(staged_commit).unwrap()])
         .with_max_catalog_version(1)
         .build(&engine)?;
@@ -1010,14 +1010,15 @@ async fn test_checkpoint_skips_last_checkpoint_write_when_hint_version_is_newer(
     let engine = SyncEngine::new_with_store(store.clone());
 
     let table_root = Url::parse("memory:///").map_err(KernelError::from)?;
-    let _ = create_table(
+    create_table(
         table_root.as_str(),
         schema_ref! { nullable "value": INTEGER },
         "test",
         true,
     )
     .build(&engine, Box::new(FileSystemCommitter::new()))?
-    .commit(&engine)?;
+    .commit(&engine)?
+    .unwrap_committed();
 
     // Version 1
     add_commit(
@@ -1027,7 +1028,7 @@ async fn test_checkpoint_skips_last_checkpoint_write_when_hint_version_is_newer(
         actions_to_string(vec![TestAction::Add("file1.parquet".to_string())]),
     )
     .await
-    .map_err(|err| crate::KernelError::generic(err.to_string()))?;
+    .map_err(|err| KernelError::generic(err.to_string()))?;
 
     // Version 2
     add_commit(
@@ -1037,7 +1038,7 @@ async fn test_checkpoint_skips_last_checkpoint_write_when_hint_version_is_newer(
         actions_to_string(vec![TestAction::Add("file2.parquet".to_string())]),
     )
     .await
-    .map_err(|err| crate::KernelError::generic(err.to_string()))?;
+    .map_err(|err| KernelError::generic(err.to_string()))?;
 
     // Checkpoint at version 2
     let snapshot_v2 = Snapshot::builder_for(table_root.clone()).build(&engine)?;
@@ -1048,7 +1049,7 @@ async fn test_checkpoint_skips_last_checkpoint_write_when_hint_version_is_newer(
         .get("sizeInBytes")
         .and_then(Value::as_u64)
         .ok_or_else(|| {
-            crate::KernelError::generic("missing or invalid sizeInBytes in _last_checkpoint")
+            KernelError::generic("missing or invalid sizeInBytes in _last_checkpoint")
         })?;
     assert_last_checkpoint_contents(&store, 2, 4, 2, size_in_bytes).await?;
 

@@ -302,10 +302,8 @@ impl ReadMetadataRunner {
                 let num_threads = pool.current_num_threads();
                 let files_per_worker = files.len().div_ceil(num_threads);
 
-                let partitions: Vec<_> = files
-                    .chunks(files_per_worker)
-                    .map(|chunk| chunk.to_vec())
-                    .collect();
+                let partitions: Vec<_> =
+                    files.chunks(files_per_worker).map(<[_]>::to_vec).collect();
 
                 let state = Arc::new(*state);
 

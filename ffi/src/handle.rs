@@ -517,6 +517,7 @@ pub use private::{Boolean, False, Handle, True, Unconstructable};
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use delta_kernel_ffi_macros::handle_descriptor;
@@ -645,7 +646,7 @@ mod tests {
 
         let b = Bar {
             x: randint,
-            y: randstr.clone(),
+            y: randstr,
         };
         let s = b.squawk();
         let t: Box<dyn Baz> = Box::new(b);

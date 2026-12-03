@@ -118,51 +118,52 @@ fn test_default_eval_scalar(
 // verifies that partial orderings behave as expected for all Scalar types
 #[test]
 fn test_default_partial_cmp_scalars() {
-    use Ordering::*;
-    use Scalar::*;
-
     let smaller_values = &[
-        Integer(1),
-        Long(1),
-        Short(1),
-        Byte(1),
-        Float(1.0),
-        Double(1.0),
-        String("1".into()),
-        Boolean(false),
-        Timestamp(1),
-        TimestampNtz(1),
-        Date(1),
-        Binary(vec![1]),
+        Scalar::Integer(1),
+        Scalar::Long(1),
+        Scalar::Short(1),
+        Scalar::Byte(1),
+        Scalar::Float(1.0),
+        Scalar::Double(1.0),
+        Scalar::String("1".into()),
+        Scalar::Boolean(false),
+        Scalar::Timestamp(1),
+        Scalar::TimestampNtz(1),
+        Scalar::Date(1),
+        Scalar::Binary(vec![1]),
         Scalar::decimal(1, 10, 10).unwrap(),
-        Null(DataType::LONG),
-        Struct(StructData::try_new(schema_ref! {}, vec![]).unwrap()),
-        Array(ArrayData::try_new(ArrayType::new(DataType::LONG, false), &[] as &[i64]).unwrap()),
+        Scalar::Null(DataType::LONG),
+        Scalar::Struct(StructData::try_new(schema_ref! {}, vec![]).unwrap()),
+        Scalar::Array(
+            ArrayData::try_new(ArrayType::new(DataType::LONG, false), &[] as &[i64]).unwrap(),
+        ),
     ];
     let larger_values = &[
-        Integer(10),
-        Long(10),
-        Short(10),
-        Byte(10),
-        Float(10.0),
-        Double(10.0),
-        String("10".into()),
-        Boolean(true),
-        Timestamp(10),
-        TimestampNtz(10),
-        Date(10),
-        Binary(vec![10]),
+        Scalar::Integer(10),
+        Scalar::Long(10),
+        Scalar::Short(10),
+        Scalar::Byte(10),
+        Scalar::Float(10.0),
+        Scalar::Double(10.0),
+        Scalar::String("10".into()),
+        Scalar::Boolean(true),
+        Scalar::Timestamp(10),
+        Scalar::TimestampNtz(10),
+        Scalar::Date(10),
+        Scalar::Binary(vec![10]),
         Scalar::decimal(10, 10, 10).unwrap(),
-        Null(DataType::LONG),
-        Struct(StructData::try_new(schema_ref! {}, vec![]).unwrap()),
-        Array(ArrayData::try_new(ArrayType::new(DataType::LONG, false), &[] as &[i64]).unwrap()),
+        Scalar::Null(DataType::LONG),
+        Scalar::Struct(StructData::try_new(schema_ref! {}, vec![]).unwrap()),
+        Scalar::Array(
+            ArrayData::try_new(ArrayType::new(DataType::LONG, false), &[] as &[i64]).unwrap(),
+        ),
     ];
 
     // scalars of different types are always incomparable
     let compare = KernelPredicateEvaluatorDefaults::partial_cmp_scalars;
     for (i, a) in smaller_values.iter().enumerate() {
         for b in smaller_values.iter().skip(i + 1) {
-            for op in [Less, Equal, Greater] {
+            for op in [Ordering::Less, Ordering::Equal, Ordering::Greater] {
                 for inverted in [true, false] {
                     assert!(
                         compare(op, a, b, inverted).is_none(),
@@ -176,7 +177,7 @@ fn test_default_partial_cmp_scalars() {
     }
 
     let expect_if_comparable_type = |s: &_, expect| match s {
-        Null(_) | Struct(_) | Array(_) => None,
+        Scalar::Null(_) | Scalar::Struct(_) | Scalar::Array(_) => None,
         _ => Some(expect),
     };
 
@@ -184,19 +185,19 @@ fn test_default_partial_cmp_scalars() {
     for (a, b) in smaller_values.iter().zip(smaller_values) {
         for inverted in [true, false] {
             expect_eq!(
-                compare(Less, a, b, inverted),
+                compare(Ordering::Less, a, b, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{a:?} < {b:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Equal, a, b, inverted),
+                compare(Ordering::Equal, a, b, inverted),
                 expect_if_comparable_type(a, !inverted),
                 "{a:?} == {b:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Greater, a, b, inverted),
+                compare(Ordering::Greater, a, b, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{a:?} > {b:?} (inverted: {inverted})"
             );
@@ -207,37 +208,37 @@ fn test_default_partial_cmp_scalars() {
     for (a, b) in smaller_values.iter().zip(larger_values) {
         for inverted in [true, false] {
             expect_eq!(
-                compare(Less, a, b, inverted),
+                compare(Ordering::Less, a, b, inverted),
                 expect_if_comparable_type(a, !inverted),
                 "{a:?} < {b:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Equal, a, b, inverted),
+                compare(Ordering::Equal, a, b, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{a:?} == {b:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Greater, a, b, inverted),
+                compare(Ordering::Greater, a, b, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{a:?} < {b:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Less, b, a, inverted),
+                compare(Ordering::Less, b, a, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{b:?} < {a:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Equal, b, a, inverted),
+                compare(Ordering::Equal, b, a, inverted),
                 expect_if_comparable_type(a, inverted),
                 "{b:?} == {a:?} (inverted: {inverted})"
             );
 
             expect_eq!(
-                compare(Greater, b, a, inverted),
+                compare(Ordering::Greater, b, a, inverted),
                 expect_if_comparable_type(a, !inverted),
                 "{b:?} < {a:?} (inverted: {inverted})"
             );
@@ -247,19 +248,43 @@ fn test_default_partial_cmp_scalars() {
 
 #[test]
 fn test_default_scalar_arithmetic() {
-    use Scalar::*;
-    let left = &[Byte(2), Short(200), Integer(20000), Long(2000000)];
-    let right = &[Byte(3), Short(30), Integer(3000), Long(300000)];
+    let left = &[
+        Scalar::Byte(2),
+        Scalar::Short(200),
+        Scalar::Integer(20000),
+        Scalar::Long(2000000),
+    ];
+    let right = &[
+        Scalar::Byte(3),
+        Scalar::Short(30),
+        Scalar::Integer(3000),
+        Scalar::Long(300000),
+    ];
     let expected = [
-        (Byte(5), Byte(-1), Byte(6), Byte(0)),
-        (Short(230), Short(170), Short(6000), Short(6)),
         (
-            Integer(23000),
-            Integer(17000),
-            Integer(60000000),
-            Integer(6),
+            Scalar::Byte(5),
+            Scalar::Byte(-1),
+            Scalar::Byte(6),
+            Scalar::Byte(0),
         ),
-        (Long(2300000), Long(1700000), Long(600000000000), Long(6)),
+        (
+            Scalar::Short(230),
+            Scalar::Short(170),
+            Scalar::Short(6000),
+            Scalar::Short(6),
+        ),
+        (
+            Scalar::Integer(23000),
+            Scalar::Integer(17000),
+            Scalar::Integer(60000000),
+            Scalar::Integer(6),
+        ),
+        (
+            Scalar::Long(2300000),
+            Scalar::Long(1700000),
+            Scalar::Long(600000000000),
+            Scalar::Long(6),
+        ),
     ];
 
     let filter = DefaultKernelPredicateEvaluator::from(Scalar::from(1));
@@ -315,10 +340,10 @@ fn test_default_scalar_arithmetic() {
 
     // Addition overflow
     let args = [
-        (Byte(i8::MAX), Byte(1)),
-        (Short(i16::MAX), Short(1)),
-        (Integer(i32::MAX), Integer(1)),
-        (Long(i64::MAX), Long(1)),
+        (Scalar::Byte(i8::MAX), Scalar::Byte(1)),
+        (Scalar::Short(i16::MAX), Scalar::Short(1)),
+        (Scalar::Integer(i32::MAX), Scalar::Integer(1)),
+        (Scalar::Long(i64::MAX), Scalar::Long(1)),
     ];
     for (l, r) in args {
         expect_eq!(
@@ -330,10 +355,10 @@ fn test_default_scalar_arithmetic() {
 
     // Subtraction overflow
     let args = [
-        (Byte(i8::MIN), Byte(1)),
-        (Short(i16::MIN), Short(1)),
-        (Integer(i32::MIN), Integer(1)),
-        (Long(i64::MIN), Long(1)),
+        (Scalar::Byte(i8::MIN), Scalar::Byte(1)),
+        (Scalar::Short(i16::MIN), Scalar::Short(1)),
+        (Scalar::Integer(i32::MIN), Scalar::Integer(1)),
+        (Scalar::Long(i64::MIN), Scalar::Long(1)),
     ];
     for (l, r) in args {
         expect_eq!(
@@ -345,10 +370,10 @@ fn test_default_scalar_arithmetic() {
 
     // Multiplication overflow
     let args = [
-        Byte(i8::MAX),
-        Short(i16::MAX),
-        Integer(i32::MAX),
-        Long(i64::MAX),
+        Scalar::Byte(i8::MAX),
+        Scalar::Short(i16::MAX),
+        Scalar::Integer(i32::MAX),
+        Scalar::Long(i64::MAX),
     ];
     for arg in args {
         expect_eq!(
@@ -360,10 +385,10 @@ fn test_default_scalar_arithmetic() {
 
     // Division overflow
     let args = [
-        (Byte(i8::MAX), Byte(0)),
-        (Short(i16::MAX), Short(0)),
-        (Integer(i32::MAX), Integer(0)),
-        (Long(i64::MAX), Long(0)),
+        (Scalar::Byte(i8::MAX), Scalar::Byte(0)),
+        (Scalar::Short(i16::MAX), Scalar::Short(0)),
+        (Scalar::Integer(i32::MAX), Scalar::Integer(0)),
+        (Scalar::Long(i64::MAX), Scalar::Long(0)),
     ];
     for (l, r) in args {
         expect_eq!(
@@ -377,40 +402,69 @@ fn test_default_scalar_arithmetic() {
 // Verifies that eval_binary_scalars uses partial_cmp_scalars correctly
 #[test]
 fn test_eval_binary_scalars() {
-    use BinaryPredicateOp::*;
     let smaller_value = Scalar::Long(1);
     let larger_value = Scalar::Long(10);
     for inverted in [true, false] {
         let compare = KernelPredicateEvaluatorDefaults::eval_pred_binary_scalars;
         expect_eq!(
-            compare(Equal, &smaller_value, &smaller_value, inverted),
+            compare(
+                BinaryPredicateOp::Equal,
+                &smaller_value,
+                &smaller_value,
+                inverted
+            ),
             Some(!inverted),
             "{smaller_value} == {smaller_value} (inverted: {inverted})"
         );
         expect_eq!(
-            compare(Equal, &smaller_value, &larger_value, inverted),
+            compare(
+                BinaryPredicateOp::Equal,
+                &smaller_value,
+                &larger_value,
+                inverted
+            ),
             Some(inverted),
             "{smaller_value} == {larger_value} (inverted: {inverted})"
         );
 
         expect_eq!(
-            compare(LessThan, &smaller_value, &smaller_value, inverted),
+            compare(
+                BinaryPredicateOp::LessThan,
+                &smaller_value,
+                &smaller_value,
+                inverted
+            ),
             Some(inverted),
             "{smaller_value} < {smaller_value} (inverted: {inverted})"
         );
         expect_eq!(
-            compare(LessThan, &smaller_value, &larger_value, inverted),
+            compare(
+                BinaryPredicateOp::LessThan,
+                &smaller_value,
+                &larger_value,
+                inverted
+            ),
             Some(!inverted),
             "{smaller_value} < {larger_value} (inverted: {inverted})"
         );
 
         expect_eq!(
-            compare(GreaterThan, &smaller_value, &smaller_value, inverted),
+            compare(
+                BinaryPredicateOp::GreaterThan,
+                &smaller_value,
+                &smaller_value,
+                inverted
+            ),
             Some(inverted),
             "{smaller_value} > {smaller_value} (inverted: {inverted})"
         );
         expect_eq!(
-            compare(GreaterThan, &smaller_value, &larger_value, inverted),
+            compare(
+                BinaryPredicateOp::GreaterThan,
+                &smaller_value,
+                &larger_value,
+                inverted
+            ),
             Some(inverted),
             "{smaller_value} > {larger_value} (inverted: {inverted})"
         );
@@ -530,6 +584,7 @@ fn test_eval_not(
 #[test]
 fn test_eval_is_null() {
     use crate::expressions::UnaryPredicateOp::IsNull;
+
     let expr = col!("x");
     let filter = DefaultKernelPredicateEvaluator::from(Scalar::from(1));
     expect_eq!(

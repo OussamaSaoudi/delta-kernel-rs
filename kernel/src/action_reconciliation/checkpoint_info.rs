@@ -324,6 +324,7 @@ impl RowVisitor for CheckpointMetadataVisitor {
 
 #[cfg(test)]
 mod tests {
+
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -352,7 +353,7 @@ mod tests {
     use crate::unit_test_utils::{
         copy_test_table, create_log_path, create_log_path_with_size, load_test_table,
     };
-    use crate::{Engine, KernelError, KernelResult, Result, Snapshot};
+    use crate::{Engine, EngineData, KernelError, KernelResult, Result, Snapshot};
 
     /// Counts discovery I/O and batches, checks query filters, and can split batches or inject
     /// a one-shot batch failure or executor panic.
@@ -426,17 +427,15 @@ mod tests {
                     let mut batches = Vec::new();
                     for batch in data {
                         let batch = batch?;
-                        if let Some(rows_in_batch) = self.rows_in_batch {
-                            let batch = batch.try_into_record_batch()?;
-                            for row in (0..batch.num_rows()).step_by(rows_in_batch) {
-                                let len = rows_in_batch.min(batch.num_rows() - row);
-                                batches.push(Ok(Box::new(ArrowEngineData::new(
-                                    batch.slice(row, len),
-                                ))
-                                    as Box<dyn crate::EngineData>));
-                            }
-                        } else {
+                        let Some(rows_in_batch) = self.rows_in_batch else {
                             batches.push(Ok(batch));
+                            continue;
+                        };
+                        let batch = batch.try_into_record_batch()?;
+                        for row in (0..batch.num_rows()).step_by(rows_in_batch) {
+                            let len = rows_in_batch.min(batch.num_rows() - row);
+                            batches.push(Ok(Box::new(ArrowEngineData::new(batch.slice(row, len)))
+                                as Box<dyn EngineData>));
                         }
                     }
                     if self.fail_query_once.swap(false, Ordering::Relaxed) {

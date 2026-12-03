@@ -94,6 +94,7 @@ impl Engine for PlanBasedEngine {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use rstest::rstest;
@@ -110,7 +111,7 @@ mod tests {
     use crate::plans::PlanExecutorCapabilities;
     use crate::unit_test_utils::load_test_table;
     use crate::unit_test_utils::plans::IOOnlyPlanExecutor;
-    use crate::{Engine as _, EngineData, KernelError, Snapshot};
+    use crate::{Engine, EngineData, KernelError, Snapshot};
 
     fn plan_engine(fallback: Option<Arc<dyn crate::Engine>>) -> PlanBasedEngine {
         PlanBasedEngine::new(fallback, Arc::new(SyncPlanExecutor::default()))

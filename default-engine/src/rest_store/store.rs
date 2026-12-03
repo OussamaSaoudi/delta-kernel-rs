@@ -470,8 +470,9 @@ fn parse_last_modified(headers: &HeaderMap) -> chrono::DateTime<chrono::Utc> {
         .get(reqwest::header::LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
-        .map(|dt| dt.with_timezone(&chrono::Utc))
-        .unwrap_or(chrono::DateTime::UNIX_EPOCH)
+        .map_or(chrono::DateTime::UNIX_EPOCH, |dt| {
+            dt.with_timezone(&chrono::Utc)
+        })
 }
 
 /// Extract the `ETag` response header, if present and valid UTF-8.
@@ -479,7 +480,7 @@ fn parse_etag(headers: &HeaderMap) -> Option<String> {
     headers
         .get(reqwest::header::ETAG)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
 }
 
 #[async_trait]

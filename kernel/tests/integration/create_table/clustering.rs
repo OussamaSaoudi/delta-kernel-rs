@@ -57,7 +57,7 @@ async fn test_create_clustered_table(
     // Schema fields are all lowercase; normalization converts user casing to schema casing
     let expected_cols: Vec<ColumnName> = col_paths
         .iter()
-        .map(|p| ColumnName::new(p.iter().map(|s| s.to_lowercase()).collect::<Vec<_>>()))
+        .map(|p| ColumnName::new(p.iter().map(|s| s.to_lowercase())))
         .collect();
 
     let txn = create_table(&table_path, schema, "Test/1.0", true)
@@ -74,7 +74,7 @@ async fn test_create_clustered_table(
         );
     }
 
-    let _ = txn.commit(engine.as_ref())?;
+    txn.commit(engine.as_ref())?.unwrap_committed();
 
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
     let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;
@@ -110,11 +110,12 @@ async fn test_clustering_with_explicit_feature_signal_no_duplicates() -> delta_k
     let schema = simple_schema()?;
 
     // Combine BOTH: explicit feature signal AND clustering (which auto-adds domainMetadata)
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.domainMetadata", "supported")])
         .with_data_layout(DataLayout::clustered(["id"]))
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Read back using kernel APIs and verify no duplicate features
     let table_url = delta_kernel::try_parse_uri(&table_path)?;

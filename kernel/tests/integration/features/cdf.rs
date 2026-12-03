@@ -6,7 +6,7 @@ use delta_kernel::arrow::util::pretty::pretty_format_batches;
 use delta_kernel::engine::arrow_conversion::TryFromKernel as _;
 use delta_kernel::engine::arrow_data::EngineDataArrowExt as _;
 use delta_kernel::expressions::{Predicate as Pred, expr};
-use delta_kernel::schema::schema_ref;
+use delta_kernel::schema::{StructField, schema_ref};
 use delta_kernel::table_changes::TableChanges;
 use delta_kernel::{KernelError, PredicateRef, Version};
 use itertools::Itertools;
@@ -48,7 +48,7 @@ fn read_cdf_for_table_with_batch_size(
     let names = table_changes
         .schema()
         .fields()
-        .map(|field| field.name())
+        .map(StructField::name)
         .filter(|name| *name != "_commit_timestamp")
         .collect_vec();
     let schema = table_changes.schema().project(&names)?;
@@ -682,7 +682,7 @@ async fn cdf_per_cell_null_on_malformed_stats() -> delta_kernel::Result<()> {
         .execute(engine)?
         .map(|data| -> delta_kernel::Result<_> { Ok(data?.try_into_record_batch()?) })
         .try_collect()?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(
         total_rows, 0,
         "predicate should have pruned the phantom file"

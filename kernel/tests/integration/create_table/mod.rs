@@ -64,9 +64,10 @@ async fn test_create_simple_table() -> delta_kernel::Result<()> {
     };
 
     // Create table using new API
-    let _ = create_table(&table_path, schema.clone(), "DeltaKernel-RS/0.17.0", true)
+    create_table(&table_path, schema, "DeltaKernel-RS/0.17.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Verify table was created
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
@@ -86,8 +87,8 @@ async fn test_create_simple_table() -> delta_kernel::Result<()> {
         TABLE_FEATURES_MIN_WRITER_VERSION
     );
     // Verify no reader/writer features are set (empty for table features mode)
-    assert!(protocol.reader_features().is_some_and(|f| f.is_empty()));
-    assert!(protocol.writer_features().is_some_and(|f| f.is_empty()));
+    assert!(protocol.reader_features().is_some_and(<[_]>::is_empty));
+    assert!(protocol.writer_features().is_some_and(<[_]>::is_empty));
 
     // Verify no table properties are set via public API
     assert_eq!(snapshot.table_properties(), &TableProperties::default());
@@ -218,9 +219,9 @@ async fn test_create_table_with_user_domain_metadata() -> delta_kernel::Result<(
     let domain = "app.settings";
     let config = r#"{"version": 1, "enabled": true}"#;
 
-    let _ = txn
-        .with_domain_metadata(domain.to_string(), config.to_string())
-        .commit(engine.as_ref())?;
+    txn.with_domain_metadata(domain.to_string(), config.to_string())
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     // Load snapshot and verify domain metadata was persisted
     let table_url = delta_kernel::try_parse_uri(&table_path)?;
@@ -273,23 +274,19 @@ async fn test_create_table_already_exists() -> delta_kernel::Result<()> {
     };
 
     // Create table first time
-    let _ = create_table(
+    create_table(
         &table_path,
         schema.clone(),
         "UserManagementService/1.2.0",
         true,
     )
     .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-    .commit(engine.as_ref())?;
+    .commit(engine.as_ref())?
+    .unwrap_committed();
 
     // Try to create again - should fail at build time (table already exists)
-    let result = create_table(
-        &table_path,
-        schema.clone(),
-        "UserManagementService/1.2.0",
-        true,
-    )
-    .build(engine.as_ref(), Box::new(FileSystemCommitter::new()));
+    let result = create_table(&table_path, schema, "UserManagementService/1.2.0", true)
+        .build(engine.as_ref(), Box::new(FileSystemCommitter::new()));
 
     assert!(matches!(
         result,
@@ -408,9 +405,10 @@ fn test_create_table_with_non_null_columns_auto_enables_invariants(
 ) -> delta_kernel::Result<()> {
     let (_temp_dir, table_path, engine) = test_table_setup()?;
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let protocol = snapshot.table_configuration().protocol();
@@ -443,10 +441,11 @@ async fn test_create_table_with_invariants_feature_signal_allowed() -> delta_ker
     // Both code paths firing together must produce exactly one Invariants entry.
     let schema = top_level_non_null_schema();
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.invariants", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let protocol = snapshot.table_configuration().protocol();
@@ -520,7 +519,7 @@ async fn test_create_table_log_actions(
     if replace_metrics_after_build {
         txn = txn.with_operation_metrics([("numFiles", Some("0"))]);
     }
-    let _ = txn.commit(engine.as_ref())?;
+    txn.commit(engine.as_ref())?.unwrap_committed();
 
     // Read the actual Delta log file
     let log_file_path = format!("{table_path}/_delta_log/00000000000000000000.json");
@@ -697,10 +696,11 @@ fn test_create_table_with_feature_signal(
     let (_temp_dir, table_path, engine) = test_table_setup()?;
 
     let property_key = format!("delta.feature.{feature_name}");
-    let _ = create_table(&table_path, simple_schema()?, "Test/1.0", true)
+    create_table(&table_path, simple_schema()?, "Test/1.0", true)
         .with_table_properties([(property_key.as_str(), "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let table_config = snapshot.table_configuration();
@@ -807,10 +807,11 @@ fn test_create_table_with_variant_shredding_has_variant_feature() -> delta_kerne
         nullable "id": INTEGER,
     };
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.feature.variantShredding", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let protocol = snapshot.table_configuration().protocol();
@@ -838,10 +839,11 @@ fn test_create_table_checkpoint_policy_auto_enables_v2_checkpoint(
 ) -> delta_kernel::Result<()> {
     let (_temp_dir, table_path, engine) = test_table_setup()?;
 
-    let _ = create_table(&table_path, simple_schema()?, "Test/1.0", true)
+    create_table(&table_path, simple_schema()?, "Test/1.0", true)
         .with_table_properties([("delta.checkpointPolicy", policy)])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let table_config = snapshot.table_configuration();
@@ -878,13 +880,14 @@ fn test_create_table_with_checkpoint_stats_properties(
     let json_val = write_stats_as_json.to_string();
     let struct_val = write_stats_as_struct.to_string();
 
-    let _ = create_table(&table_path, simple_schema()?, "Test/1.0", true)
+    create_table(&table_path, simple_schema()?, "Test/1.0", true)
         .with_table_properties([
             ("delta.checkpoint.writeStatsAsJson", json_val.as_str()),
             ("delta.checkpoint.writeStatsAsStruct", struct_val.as_str()),
         ])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let tp = snapshot.table_properties();
@@ -975,10 +978,11 @@ fn test_create_table_with_enablement_property(
     let (_temp_dir, table_path, engine) = test_table_setup()?;
     let value = expect_enabled.to_string();
 
-    let _ = create_table(&table_path, simple_schema()?, "Test/1.0", true)
+    create_table(&table_path, simple_schema()?, "Test/1.0", true)
         .with_table_properties([(property, value.as_str())])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
     let table_config = snapshot.table_configuration();
@@ -1035,7 +1039,7 @@ fn test_create_table_special_char_column_name(
 
     if cm_enabled {
         let txn = result?;
-        let _ = txn.commit(engine.as_ref())?;
+        txn.commit(engine.as_ref())?.unwrap_committed();
 
         let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
         assert_eq!(snapshot.version(), 0);

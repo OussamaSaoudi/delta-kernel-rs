@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use delta_kernel::actions::{MAX_VALUES, MIN_VALUES, NULL_COUNT, NUM_RECORDS};
-use delta_kernel::arrow::array::{ArrayRef, Int32Array};
+use delta_kernel::arrow::array::{ArrayRef, Int32Array, RecordBatch};
 use delta_kernel::committer::FileSystemCommitter;
 use delta_kernel::expressions::column_name;
 use delta_kernel::schema::schema_ref;
@@ -104,7 +104,7 @@ async fn test_clustered_table_write_and_checkpoint(
     // Verify data readable before checkpoint
     let scan = snapshot.clone().scan_builder().build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 5);
 
     // Checkpoint
@@ -116,7 +116,7 @@ async fn test_clustered_table_write_and_checkpoint(
     assert_eq!(fresh.version(), 2);
     let scan = fresh.clone().scan_builder().build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 5);
 
     // Verify stats still include clustering columns after checkpoint
@@ -186,7 +186,7 @@ async fn test_clustered_table_write_all_null_clustering_column() {
     // Verify data is readable
     let scan = snapshot.clone().scan_builder().build().unwrap();
     let batches = read_scan(&scan, engine.clone()).unwrap();
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 3);
 
     // Verify stats: region_id should have nullCount=3. The JSON serializer omits null

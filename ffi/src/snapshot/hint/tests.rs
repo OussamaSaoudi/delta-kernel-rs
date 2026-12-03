@@ -35,10 +35,10 @@ use crate::log_path::FfiLogPath;
 use crate::{
     FfiFileStats, FfiIncrementalReplay, FfiLogSegmentStats, KernelI64Slice, KernelStringSlice,
     OptionalValue, SharedExternEngine, engine_to_handle, free_engine, free_snapshot,
-    get_snapshot_builder, get_snapshot_builder_from, snapshot_builder_build,
+    free_snapshot_builder, get_snapshot_builder, get_snapshot_builder_from, snapshot_builder_build,
     snapshot_builder_with_correlation_id, snapshot_builder_with_incremental_crc_replay,
     snapshot_builder_with_max_catalog_version, snapshot_builder_with_version,
-    snapshot_log_segment_stats,
+    snapshot_log_segment_stats, snapshot_timestamp, snapshot_visit_metadata,
 };
 
 fn slice(value: &'static str) -> KernelStringSlice {
@@ -343,7 +343,7 @@ fn read_snapshot_metadata(snapshot: &Handle<SharedSnapshot>) -> Metadata {
     }
     let mut result: Option<KernelResult<Metadata>> = None;
     unsafe {
-        crate::snapshot_visit_metadata(
+        snapshot_visit_metadata(
             snapshot.shallow_copy(),
             Some(NonNull::from(&mut result).cast()),
             collect,
@@ -884,7 +884,7 @@ fn publication_watermark_distinguishes_inference_from_explicit_state(
         ))
     );
     unsafe {
-        crate::free_snapshot_builder(ok_or_panic(state.result.take().unwrap()));
+        free_snapshot_builder(ok_or_panic(state.result.take().unwrap()));
         free_snapshot(snapshot);
         free_engine(engine);
     }
@@ -1334,7 +1334,7 @@ fn typed_export_rejects_adaptive_crc_without_visiting_or_consuming_snapshot(
     );
     assert_eq!(read_snapshot_metadata(&source), expected_crc.metadata);
     unsafe {
-        crate::free_snapshot_builder(state.builder.take().unwrap());
+        free_snapshot_builder(state.builder.take().unwrap());
         free_snapshot(source);
         free_engine(engine);
     }
@@ -1695,7 +1695,7 @@ fn aggregate_with_log_compaction_requires_individual_commits(#[case] complete: b
     );
     assert_eq!(
         unsafe {
-            ok_or_panic(crate::snapshot_timestamp(
+            ok_or_panic(snapshot_timestamp(
                 snapshot.shallow_copy(),
                 engine.shallow_copy(),
             ))

@@ -192,7 +192,7 @@ impl StorageHandler for CountingStorageHandler {
         panic!("copy_atomic should not be called during listing");
     }
 
-    fn head(&self, _path: &Url) -> KernelResult<crate::FileMeta> {
+    fn head(&self, _path: &Url) -> KernelResult<FileMeta> {
         panic!("head should not be called during listing");
     }
 
@@ -378,7 +378,7 @@ fn test_log_tail_covers_entire_range_empty_filesystem() {
         fn copy_atomic(&self, _src: &Url, _dest: &Url) -> KernelResult<()> {
             panic!("copy_atomic should not be called during listing");
         }
-        fn head(&self, _path: &Url) -> KernelResult<crate::FileMeta> {
+        fn head(&self, _path: &Url) -> KernelResult<FileMeta> {
             panic!("head should not be called during listing");
         }
         fn delete(&self, _path: &Url) -> KernelResult<()> {

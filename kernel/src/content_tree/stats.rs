@@ -1292,10 +1292,8 @@ mod tests {
     #[test]
     fn stats_schema_variant_nested_in_struct() {
         let data = field_with_id("data", DataType::unshredded_variant(), false, 6);
-        let inner = StructType::new_unchecked([
-            field_with_id("id", DataType::LONG, false, 5),
-            data.clone(),
-        ]);
+        let inner =
+            StructType::new_unchecked([field_with_id("id", DataType::LONG, false, 5), data]);
         let schema = StructType::new_unchecked([field_with_id("record", inner.into(), false, 3)]);
 
         let stats = stats_schema(&schema).expect("stats_schema should succeed");

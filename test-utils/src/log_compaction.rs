@@ -101,6 +101,7 @@ fn action_key(action: &Value) -> KernelResult<Option<(String, String)>> {
 
 #[cfg(test)]
 mod tests {
+
     #[cfg(unix)]
     use delta_kernel::object_store::local::LocalFileSystem;
     use delta_kernel::object_store::memory::InMemory;

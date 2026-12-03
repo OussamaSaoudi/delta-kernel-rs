@@ -3481,9 +3481,10 @@ mod tests {
                 .with_table_properties(vec![(ENABLE_IN_COMMIT_TIMESTAMPS, "true")]);
         }
 
-        let _ = create_table_builder
+        create_table_builder
             .build(&engine, Box::new(FileSystemCommitter::new()))?
-            .commit(&engine)?;
+            .commit(&engine)?
+            .unwrap_committed();
 
         let snapshot = Snapshot::builder_for(&table_path).build(&engine)?;
         let ts = snapshot.get_timestamp(&engine)?;
@@ -3815,7 +3816,7 @@ mod tests {
                 nullable "zip": INTEGER,
             },
         };
-        let _ = create_table("memory:///", schema, "test", true)
+        create_table("memory:///", schema, "test", true)
             .fold_with(clustering_cols.as_ref(), |builder, cols| {
                 let columns = cols
                     .iter()
@@ -3826,13 +3827,11 @@ mod tests {
             .fold_with(column_mapping_mode, |builder, mode| {
                 builder.with_table_properties([("delta.columnMapping.mode", mode)])
             })
-            .build(
-                &engine,
-                Box::new(crate::committer::FileSystemCommitter::new()),
-            )
+            .build(&engine, Box::new(FileSystemCommitter::new()))
             .unwrap()
             .commit(&engine)
-            .unwrap();
+            .unwrap()
+            .unwrap_committed();
         let snapshot = Snapshot::builder_for("memory:///").build(&engine).unwrap();
         let result = snapshot.get_clustering_column_infos(&engine).unwrap();
 
@@ -3957,9 +3956,7 @@ mod tests {
         let small_schema = schema_ref! { nullable "a": INTEGER };
         let wide_schema = Arc::new(
             StructType::try_new(
-                (0..50)
-                    .map(|i| StructField::nullable(format!("field_{i:03}"), DataType::STRING))
-                    .collect::<Vec<_>>(),
+                (0..50).map(|i| StructField::nullable(format!("field_{i:03}"), DataType::STRING)),
             )
             .unwrap(),
         );

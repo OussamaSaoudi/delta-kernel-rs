@@ -92,6 +92,7 @@ pub fn snapshot_builder_from_load_table(resp: &LoadTableResponse) -> Result<Snap
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use delta_kernel::object_store::memory::InMemory;

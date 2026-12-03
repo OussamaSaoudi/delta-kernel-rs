@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use derive_more::Constructor;
-use itertools::Itertools as _;
+use itertools::Itertools;
 use url::Url;
 
 use crate::plans::{IoOperation, Operation, PlanExecutor, PlanResult};
@@ -79,12 +79,11 @@ impl StorageHandler for PlanBasedStorageHandler {
 #[cfg(test)]
 mod tests {
     // TODO(#2618): Refactor and share a test suite with sync engine tests.
-
     use std::fs::File;
     use std::io::Write as _;
     use std::sync::Arc;
 
-    use itertools::Itertools as _;
+    use itertools::Itertools;
     use tempfile::tempdir;
     use url::Url;
 
@@ -152,7 +151,7 @@ mod tests {
             .put(&url, bytes::Bytes::from_static(b"hello"), false)
             .unwrap();
 
-        let files = vec![(url.clone(), None)];
+        let files = vec![(url, None)];
         let bytes: Vec<_> = storage.read_files(files).unwrap().try_collect().unwrap();
         assert_eq!(bytes.len(), 1);
         assert_eq!(bytes[0].as_ref(), b"hello");

@@ -133,7 +133,7 @@ async fn schema_evolution_while_writing_round_trips_new_column(
             assert_eq!(country.column_mapping_id(), None);
             assert_eq!(max_column_id(&snapshot), None);
         }
-        let scan = snapshot.clone().scan_builder().build()?;
+        let scan = snapshot.scan_builder().build()?;
         let batches = test_utils::read_scan(&scan, engine.clone())?;
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 4);
         let mut rows = HashMap::new();
@@ -603,7 +603,7 @@ async fn add_columns_lifecycle(
     let scan = reloaded.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine.clone())?;
     assert!(!batches.is_empty());
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 2);
     assert_eq!(batches[0].num_columns(), 2 + num_columns);
     for name in &new_col_names {
@@ -629,7 +629,7 @@ async fn add_columns_lifecycle(
     assert_eq!(final_snap.version(), alter_end_version + 1);
     let scan = final_snap.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 4);
     for name in &new_col_names {
         let null_count: usize = batches
@@ -861,7 +861,7 @@ async fn back_to_back_alters_with_checkpoint() -> delta_kernel::Result<()> {
     // Scan the row back and verify values in both newly-added columns.
     let scan = reloaded.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 1);
     let a_col = batches[0]
         .column_by_name("a")
@@ -1250,7 +1250,7 @@ async fn empty_create_then_add_column(
 
     let scan = v2.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(
         total_rows, 3,
         "post-ALTER write should yield 3 rows on read"
@@ -1421,7 +1421,7 @@ async fn set_nullable_on_layout_column_with_checkpoint(
 
     let scan = reloaded.scan_builder().build()?;
     let batches = test_utils::read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 1);
     let col = batches[0]
         .column_by_name(col_name)

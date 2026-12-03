@@ -3,6 +3,7 @@
 
 use delta_kernel::object_store::path::Path;
 use delta_kernel::object_store::{ObjectMeta, Result as ObjectStoreResult};
+use serde_json::Value;
 
 use super::generic_error;
 
@@ -117,7 +118,7 @@ impl RestEndpointConfig {
             for entry in entries {
                 let is_dir = entry
                     .get(&self.entry_is_directory_field)
-                    .and_then(|v| v.as_bool())
+                    .and_then(Value::as_bool)
                     .unwrap_or(false);
                 if is_dir {
                     continue;
@@ -179,7 +180,7 @@ impl RestEndpointConfig {
             .get(&self.next_page_token_field)
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
+            .map(ToString::to_string);
         Ok(RestListPage {
             objects,
             next_page_token,

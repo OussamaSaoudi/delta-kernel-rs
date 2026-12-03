@@ -75,8 +75,8 @@ impl ParquetHandler for PlanBasedParquetHandler {
 
 #[cfg(test)]
 mod tests {
-    // TODO(#2618): Refactor and share a test suite with sync engine tests.
 
+    // TODO(#2618): Refactor and share a test suite with sync engine tests.
     use std::path::Path;
     use std::sync::Arc;
 

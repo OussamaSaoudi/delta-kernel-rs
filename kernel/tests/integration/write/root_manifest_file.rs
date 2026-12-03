@@ -2,6 +2,7 @@
 #![cfg(feature = "adaptive-metadata-in-dev")]
 
 use std::collections::HashMap;
+use std::error::Error as StdError;
 
 use delta_kernel::committer::FileSystemCommitter;
 use delta_kernel::schema::{DataType, StructField, schema_ref};
@@ -10,7 +11,7 @@ use delta_kernel::transaction::{Transaction, UpdateTableOperation, UpdateTableTr
 use delta_kernel::{Engine, FileMeta, KernelError, Result};
 use rstest::rstest;
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use tempfile::{TempDir, tempdir};
 use test_utils::{
     assert_result_error_with_message, begin_transaction_with, create_table,
     create_table_with_column_mapping_mode, engine_store_setup, read_actions_from_commit,
@@ -36,9 +37,8 @@ const WRITER_FEATURES: &[&str] = &[
 /// for the table's lifetime.
 async fn setup_adaptive_metadata_table(
     table_name: &str,
-) -> std::result::Result<(impl Engine + use<>, TempDir, Url, SnapshotRef), Box<dyn std::error::Error>>
-{
-    let temp_dir = tempfile::tempdir()?;
+) -> std::result::Result<(impl Engine + use<>, TempDir, Url, SnapshotRef), Box<dyn StdError>> {
+    let temp_dir = tempdir()?;
     let dir_url = Url::from_directory_path(temp_dir.path()).expect("valid directory url");
     let (store, engine, table_url) = engine_store_setup(table_name, Some(&dir_url));
     let schema = schema_ref! { nullable "id": INTEGER };

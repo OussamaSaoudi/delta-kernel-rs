@@ -490,7 +490,6 @@ fn visit_schema_impl(schema: &StructType, visitor: &mut EngineSchemaVisitor) -> 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
-
     use std::collections::HashMap;
 
     use delta_kernel::schema::schema;

@@ -41,6 +41,7 @@ pub fn make_temp_json_file(lines: &[&str]) -> (NamedTempFile, FileMeta) {
     let mut temp_file = NamedTempFile::new().expect("Failed to create temp file");
     for line in lines {
         use std::io::Write as _;
+
         writeln!(temp_file, "{line}").expect("Failed to write to temp file");
     }
     let path = temp_file.path();
@@ -158,9 +159,8 @@ fn validate_checkpoint_schema(schema: &SchemaRef) {
     }
 
     let add_field = get_field(schema, "add");
-    let add_struct = match add_field.data_type() {
-        DataType::Struct(s) => s,
-        _ => panic!("'add' should be a struct"),
+    let DataType::Struct(add_struct) = add_field.data_type() else {
+        panic!("'add' should be a struct");
     };
     assert_eq!(
         get_field(add_struct, "path").data_type(),
@@ -179,14 +179,12 @@ fn validate_checkpoint_schema(schema: &SchemaRef) {
     );
 
     let metadata_field = get_field(schema, "metaData");
-    let metadata_struct = match metadata_field.data_type() {
-        DataType::Struct(s) => s,
-        _ => panic!("'metaData' should be a struct"),
+    let DataType::Struct(metadata_struct) = metadata_field.data_type() else {
+        panic!("'metaData' should be a struct");
     };
     let format_field = get_field(metadata_struct, "format");
-    let format_struct = match format_field.data_type() {
-        DataType::Struct(s) => s,
-        _ => panic!("'format' should be a struct"),
+    let DataType::Struct(format_struct) = format_field.data_type() else {
+        panic!("'format' should be a struct");
     };
     assert_eq!(
         get_field(format_struct, "provider").data_type(),
@@ -194,9 +192,8 @@ fn validate_checkpoint_schema(schema: &SchemaRef) {
     );
 
     let protocol_field = get_field(schema, "protocol");
-    let protocol_struct = match protocol_field.data_type() {
-        DataType::Struct(s) => s,
-        _ => panic!("'protocol' should be a struct"),
+    let DataType::Struct(protocol_struct) = protocol_field.data_type() else {
+        panic!("'protocol' should be a struct");
     };
     assert_eq!(
         get_field(protocol_struct, "minReaderVersion").data_type(),
@@ -262,7 +259,7 @@ pub fn test_parquet_handler_footer_preserves_field_ids(handler: &dyn ParquetHand
         assert_eq!(
             field
                 .get_config_value(&ColumnMetadataKey::ParquetFieldId)
-                .map(|v| v.to_string())
+                .map(ToString::to_string)
                 .as_deref(),
             Some(expected_id),
             "field '{name}' should have field ID {expected_id}"
@@ -295,10 +292,7 @@ pub fn test_parquet_handler_write_always_overwrites(handler: &dyn ParquetHandler
         )
         .unwrap();
     handler
-        .write_parquet_file(
-            url.clone(),
-            Box::new(std::iter::once(Ok(make_data(vec![10, 20])))),
-        )
+        .write_parquet_file(url, Box::new(std::iter::once(Ok(make_data(vec![10, 20])))))
         .unwrap();
 
     let file_meta = file_meta_for(&file_path);
@@ -354,9 +348,7 @@ pub fn test_parquet_handler_write_omits_arrow_schema(handler: &dyn ParquetHandle
     let builder =
         ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&file_path).unwrap()).unwrap();
     let kv = builder.metadata().file_metadata().key_value_metadata();
-    let has = kv
-        .map(|kv| kv.iter().any(|e| e.key == ARROW_SCHEMA_META_KEY))
-        .unwrap_or(false);
+    let has = kv.is_some_and(|kv| kv.iter().any(|e| e.key == ARROW_SCHEMA_META_KEY));
     assert!(
         !has,
         "Parquet file should not contain embedded Arrow schema metadata"
@@ -495,7 +487,7 @@ fn get_arrow_data() -> Box<dyn EngineData> {
         true,
     )]));
     let data = RecordBatch::try_new(
-        schema.clone(),
+        schema,
         vec![Arc::new(StringArray::from(vec!["remi", "wilson"]))],
     )
     .unwrap();

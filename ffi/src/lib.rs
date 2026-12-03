@@ -810,7 +810,8 @@ unsafe fn unwrap_and_parse_path_as_url(path: KernelStringSlice) -> KernelResult<
 #[cfg(feature = "default-engine-base")]
 #[derive(Default)]
 pub(crate) enum ObjectStoreBackend {
-    /// `url` and [`builder_with_option`] keys are passed to [`store_from_url_opts`].
+    /// `url` and [`builder_with_option`] keys are passed to
+    /// [`store_from_url_opts`](delta_kernel_default_engine::storage::store_from_url_opts).
     #[default]
     UrlScheme,
     /// REST file API; configured via [`builder_with_rest_object_store`].
@@ -1331,7 +1332,7 @@ pub unsafe extern "C" fn checkpoint_snapshot(
     let result = catch_panic(|| {
         let engine_ref = unsafe { engine.as_ref() };
         let snapshot_ref: SnapshotRef = unsafe { snapshot.clone_as_arc() };
-        let kernel_spec = spec.map(|s| s.to_kernel());
+        let kernel_spec = spec.map(FfiCheckpointSpec::to_kernel);
         snapshot_ref
             .checkpoint(engine_ref.engine().as_ref(), kernel_spec.as_ref())
             .map(|(result, updated)| FfiCheckpointWriteResult::from_kernel(result, updated))
@@ -1367,7 +1368,7 @@ pub unsafe extern "C" fn snapshot_publish_with_committer(
         let snapshot_ref: SnapshotRef = unsafe { snapshot.clone_as_arc() };
         snapshot_ref
             .publish(engine_ref.engine().as_ref(), committer.as_ref())
-            .map(|updated| updated.into())
+            .map(Into::into)
     });
     unsafe { result.into_extern_result(&engine_ref) }
 }
@@ -1989,6 +1990,7 @@ mod tests {
 
     use super::*;
     use crate::error::FFIKernelError;
+    use crate::error::allocation::KernelErrorInfo;
     use crate::ffi_test_utils::{
         TEST_ERROR_ALLOCATORS, allocate_str, assert_extern_result_delta_error,
         assert_extern_result_error_contains, assert_extern_result_error_with_message,
@@ -1997,7 +1999,7 @@ mod tests {
 
     unsafe extern "C" fn allocate_null_err(
         _: *mut std::ffi::c_void,
-        _: *const crate::error::allocation::KernelErrorInfo,
+        _: *const KernelErrorInfo,
     ) -> *mut std::ffi::c_void {
         std::ptr::null_mut()
     }
@@ -3213,11 +3215,8 @@ mod tests {
                 engine.shallow_copy(),
                 None,
             )) {
-                FfiCheckpointWriteResult::Written(snap) => {
-                    free_snapshot(snap);
-                    true
-                }
-                FfiCheckpointWriteResult::AlreadyExists(snap) => {
+                FfiCheckpointWriteResult::Written(snap)
+                | FfiCheckpointWriteResult::AlreadyExists(snap) => {
                     free_snapshot(snap);
                     true
                 }
@@ -3926,7 +3925,7 @@ mod tests {
         assert_eq!(state.min_reader, 3);
         assert_eq!(state.min_writer, 7);
         assert_eq!(state.reader_features, vec!["columnMapping"]);
-        let mut wf = state.writer_features.clone();
+        let mut wf = state.writer_features;
         wf.sort();
         assert_eq!(wf, vec!["columnMapping", "domainMetadata", "rowTracking"]);
 

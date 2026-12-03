@@ -1168,6 +1168,7 @@ fn versions_from_plan_output<const N: usize>(
 
 #[cfg(test)]
 mod tests {
+
     use std::path::PathBuf;
     #[cfg(feature = "declarative-plans")]
     use std::sync::Arc;
@@ -1392,6 +1393,7 @@ mod tests {
     }
 
     mod empty_batches {
+
         use std::sync::Arc;
 
         use rstest::rstest;

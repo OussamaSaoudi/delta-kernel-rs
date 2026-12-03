@@ -426,10 +426,11 @@ async fn test_feature_signal_create_then_append_assigns_correct_base_row_id()
     let (_temp_dir, table_path, engine) = test_table_setup()?;
 
     // Create empty table with feature signal only (no enablement property)
-    let _ = create_table(&table_path, super::simple_schema()?, "Test/1.0", true)
+    create_table(&table_path, super::simple_schema()?, "Test/1.0", true)
         .with_table_properties([("delta.feature.rowTracking", "supported")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let table_url = Url::from_directory_path(&table_path).expect("valid path");
 
@@ -447,7 +448,7 @@ async fn test_feature_signal_create_then_append_assigns_correct_base_row_id()
 
     // Append 3 rows to the table
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
-    let _ = insert_data(
+    insert_data(
         snapshot,
         &engine,
         vec![
@@ -455,7 +456,8 @@ async fn test_feature_signal_create_then_append_assigns_correct_base_row_id()
             Arc::new(StringArray::from(vec!["a", "b", "c"])),
         ],
     )
-    .await?;
+    .await?
+    .unwrap_committed();
 
     // The append must read the HWM from the create commit and assign baseRowId = 0
     let add_actions = get_row_tracking_add_actions(&table_url, 1).expect("failed to read commit");

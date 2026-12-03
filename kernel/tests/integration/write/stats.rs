@@ -243,7 +243,7 @@ async fn test_write_stats_for_complex_type_columns(
         })
         .collect();
 
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(
         total_rows, 3,
         "predicate id > 5 should return only the second file's 3 rows"

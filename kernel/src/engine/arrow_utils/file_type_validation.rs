@@ -453,7 +453,7 @@ mod tests {
     use crate::arrow::array::{
         ArrayRef, BinaryArray, DictionaryArray, FixedSizeListArray, Int64Array, LargeListArray,
         LargeListViewArray, LargeStringArray, ListArray, ListViewArray, MapArray, StringArray,
-        StringViewArray,
+        StringViewArray, new_null_array,
     };
     use crate::arrow::buffer::{OffsetBuffer, ScalarBuffer};
     use crate::arrow::datatypes::{Field, Fields, Int32Type};
@@ -606,13 +606,14 @@ mod tests {
     /// Asserts that `result` is the error for an invalid value in `file` column `column`.
     fn assert_invalid(result: KernelResult<()>, column: &str, problem: &str) {
         let error = result.unwrap_err();
-        match error.without_backtrace() {
-            KernelError::Generic(message) => assert_eq!(
-                message,
-                &format!("Invalid value in `file` column '{column}': {problem}")
-            ),
-            other => panic!("expected an invalid `file` value error, got {other:?}"),
-        }
+        let error = error.without_backtrace();
+        let KernelError::Generic(message) = error else {
+            panic!("expected an invalid `file` value error, got {error:?}");
+        };
+        assert_eq!(
+            message,
+            &format!("Invalid value in `file` column '{column}': {problem}")
+        );
     }
 
     /// Asserts that `result` is the error for [`INVALID`] in `file` column `column`.
@@ -860,12 +861,11 @@ mod tests {
             other,
         )]);
         let error = validate_file_values_for_read(&data, &schema).unwrap_err();
-        match error.without_backtrace() {
-            KernelError::Arrow(ArrowError::InvalidArgumentError(message)) => {
-                assert_eq!(message, "`file` column 'f' is missing from the data")
-            }
-            other => panic!("expected a missing `file` column error, got {other:?}"),
-        }
+        let error = error.without_backtrace();
+        let KernelError::Arrow(ArrowError::InvalidArgumentError(message)) = error else {
+            panic!("expected a missing `file` column error, got {error:?}");
+        };
+        assert_eq!(message, "`file` column 'f' is missing from the data");
     }
 
     /// Only the span of child values that present rows use is marked, so a slice or a null row
@@ -1073,8 +1073,7 @@ mod tests {
         let other = if name == "uri" { "inline" } else { "uri" };
         let (fields, mut columns, nulls) = data.column(0).as_struct().clone().into_parts();
         let other_index = fields.iter().position(|f| f.name() == other).unwrap();
-        columns[other_index] =
-            crate::arrow::array::new_null_array(columns[other_index].data_type(), 1);
+        columns[other_index] = new_null_array(columns[other_index].data_type(), 1);
         let file = StructArray::try_new(fields, columns, nulls).unwrap();
         let (data, schema) = top_level(file);
         assert_no_referent(validate_file_values_for_read(&data, &schema), "f");

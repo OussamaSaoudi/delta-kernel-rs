@@ -95,10 +95,7 @@ fn validate_stats_schema_alignment(
         }
 
         match (logical_field.data_type(), physical_field.data_type()) {
-            (
-                crate::schema::DataType::Struct(logical),
-                crate::schema::DataType::Struct(physical),
-            ) => {
+            (DataType::Struct(logical), DataType::Struct(physical)) => {
                 validate_stats_schema_alignment(logical, physical, &field_path)?;
             }
             (logical, physical) if logical == physical => {}
@@ -586,17 +583,16 @@ impl TableConfiguration {
         let physical_columns = logical_columns
             .iter()
             .map(|logical_column| {
-                resolved_extras
-                    .get(logical_column)
-                    .cloned()
-                    .map(Ok)
-                    .unwrap_or_else(|| {
+                resolved_extras.get(logical_column).cloned().map_or_else(
+                    || {
                         get_any_level_column_physical_name(
                             &logical_schema,
                             logical_column,
                             column_mapping_mode,
                         )
-                    })
+                    },
+                    Ok,
+                )
             })
             .collect::<KernelResult<Vec<_>>>()?;
 
@@ -1335,9 +1331,7 @@ impl TableConfiguration {
 
     /// Helper to check if a feature is present in a feature list.
     fn has_feature(features: Option<&[TableFeature]>, feature: &TableFeature) -> bool {
-        features
-            .map(|features| features.contains(feature))
-            .unwrap_or(false)
+        features.is_some_and(|features| features.contains(feature))
     }
 
     /// Helper method to check if a feature is supported.
@@ -2221,9 +2215,8 @@ mod test {
 
     #[test]
     fn write_with_cdf() {
-        use TableFeature::*;
-
         use crate::table_properties::{APPEND_ONLY, ENABLE_CHANGE_DATA_FEED};
+
         let cases = [
             (
                 // Writing to CDF-enabled table is supported for writes
@@ -2231,7 +2224,7 @@ mod test {
                     .with_properties([(ENABLE_CHANGE_DATA_FEED, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([ChangeDataFeed])
+                            .with_features([TableFeature::ChangeDataFeed])
                             .build(),
                     )
                     .build(),
@@ -2243,7 +2236,7 @@ mod test {
                     .with_properties([(ENABLE_CHANGE_DATA_FEED, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([ChangeDataFeed, AppendOnly])
+                            .with_features([TableFeature::ChangeDataFeed, TableFeature::AppendOnly])
                             .build(),
                     )
                     .build(),
@@ -2255,7 +2248,7 @@ mod test {
                     .with_properties([(ENABLE_CHANGE_DATA_FEED, "true"), (APPEND_ONLY, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([ChangeDataFeed, AppendOnly])
+                            .with_features([TableFeature::ChangeDataFeed, TableFeature::AppendOnly])
                             .build(),
                     )
                     .build(),
@@ -2278,7 +2271,11 @@ mod test {
                     .with_properties([(ENABLE_CHANGE_DATA_FEED, "true"), (APPEND_ONLY, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([ChangeDataFeed, ColumnMapping, AppendOnly])
+                            .with_features([
+                                TableFeature::ChangeDataFeed,
+                                TableFeature::ColumnMapping,
+                                TableFeature::AppendOnly,
+                            ])
                             .build(),
                     )
                     .build(),
@@ -2290,7 +2287,11 @@ mod test {
                     .with_properties([(APPEND_ONLY, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([ChangeDataFeed, ColumnMapping, AppendOnly])
+                            .with_features([
+                                TableFeature::ChangeDataFeed,
+                                TableFeature::ColumnMapping,
+                                TableFeature::AppendOnly,
+                            ])
                             .build(),
                     )
                     .build(),
@@ -2302,7 +2303,7 @@ mod test {
                     .with_properties([(APPEND_ONLY, "true")])
                     .with_protocol(
                         MockProtocolBuilder::new()
-                            .with_features([AppendOnly])
+                            .with_features([TableFeature::AppendOnly])
                             .build(),
                     )
                     .build(),
@@ -3275,12 +3276,12 @@ mod test {
 
     #[test]
     fn test_stats_schema_builder_id_mode_has_no_parquet_field_ids() {
+        use crate::schema::{ColumnMetadataKey, MetadataValue};
+
         // With column mapping mode `id`, make_physical() injects ParquetFieldId metadata for
         // data file reading. But the physical stats schema must NOT contain these field IDs
         // because stats are read from JSON commit files or checkpoint Parquet files, neither of
         // which use parquet field IDs.
-        use crate::schema::{ColumnMetadataKey, MetadataValue};
-
         let schema = schema_with_column_mapping();
         let config = MockTableConfigurationBuilder::new()
             .with_schema(schema)
@@ -4239,10 +4240,8 @@ mod test {
     fn test_iceberg_native_v4_with_invariants_enabled() {
         let mut field = StructField::nullable("value", DataType::INTEGER);
         field.metadata.insert(
-            crate::schema::ColumnMetadataKey::Invariants.as_ref().into(),
-            crate::schema::MetadataValue::String(
-                r#"{"expression": {"expression": "value > 0"}}"#.to_string(),
-            ),
+            ColumnMetadataKey::Invariants.as_ref().into(),
+            MetadataValue::String(r#"{"expression": {"expression": "value > 0"}}"#.to_string()),
         );
         let config = MockTableConfigurationBuilder::new()
             .with_schema(schema! { (field) })

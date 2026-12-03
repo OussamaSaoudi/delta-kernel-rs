@@ -631,13 +631,14 @@ async fn test_clustering_on_file_sub_field(
     #[values("none", "id", "name")] cm_mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (_tmp_dir, table_path, engine) = test_table_setup_mt()?;
-    let _ = create_clustered_table(
+    create_clustered_table(
         &table_path,
         engine.as_ref(),
         cm_mode,
         column_name!("c.Size"),
     )?
-    .commit(engine.as_ref())?;
+    .commit(engine.as_ref())?
+    .unwrap_committed();
     let snapshot = Snapshot::builder_for(Url::from_directory_path(&table_path).unwrap())
         .build(engine.as_ref())?;
     let arrow_schema: ArrowSchema = clustering_test_schema().as_ref().try_into_arrow()?;
@@ -768,7 +769,7 @@ async fn test_predicate_on_file_sub_field_skips_files_in_other_scans(
                 .with_predicate(predicate())
                 .build()?;
             let count = |count: &mut usize, _| *count += 1;
-            let engine: Arc<dyn Engine> = engine.clone();
+            let engine: Arc<dyn Engine> = engine;
             let mut sequential = scan.parallel_scan_metadata(engine.clone())?;
             let mut kept = 0usize;
             for scan_metadata in sequential.by_ref() {
@@ -797,7 +798,7 @@ async fn test_predicate_on_file_sub_field_skips_files_in_other_scans(
                 .with_predicate(predicate())
                 .build()?;
             let mut rows = 0;
-            for data in scan.execute(engine.clone())? {
+            for data in scan.execute(engine)? {
                 rows += data?.len();
             }
             rows

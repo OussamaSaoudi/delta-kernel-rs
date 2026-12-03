@@ -59,12 +59,13 @@ async fn write_data<W: AsyncFileWriter>(
 }
 
 async fn try_main() -> delta_kernel::Result<()> {
+    use delta_kernel_default_engine::storage::store_from_url;
+
     let cli = Cli::parse_with_examples(env!("CARGO_PKG_NAME"), "Write", "write", "");
 
     let url = delta_kernel::try_parse_uri(&cli.location_args.path)?;
     println!("Checkpointing Delta table at: {url}");
 
-    use delta_kernel_default_engine::storage::store_from_url;
     let store = store_from_url(&url)?;
     let executor = Arc::new(TokioMultiThreadExecutor::new(
         tokio::runtime::Handle::current(),

@@ -179,8 +179,8 @@ Use `cargo metadata --no-deps` to discover current workspace package names. Read
 
 - For FFI module organization, follow the [source layout guidance](ffi/AGENTS.md#source-layout).
 - Line width is 100 characters. Wrap comments and string literals at 100, not 80.
-- Place `use` imports at the top of the file (for non-test code) or at the top of the
-  `mod tests` block (for test code): never inside function bodies.
+- Keep shared `use` imports at module scope. Function-specific imports may stay in the function
+  or a narrower block, under the existing enclosing feature gates.
 - Prefer `==` over `matches!` for simple single-variant enum comparisons. `matches!` is
   for patterns with bindings or guards. For example: `self == Variant` not
   `matches!(self, Variant)`.

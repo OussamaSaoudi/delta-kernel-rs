@@ -84,10 +84,11 @@ mod supported {
         let (_temp_dir, table_path, engine) = test_table_setup()?;
         let schema = make_schema(interval);
 
-        let _ = create_table(&table_path, schema.clone(), "Test/1.0", true)
+        create_table(&table_path, schema.clone(), "Test/1.0", true)
             .with_table_properties(cm_properties(cm_mode))
             .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-            .commit(engine.as_ref())?;
+            .commit(engine.as_ref())?
+            .unwrap_committed();
 
         let table_url = delta_kernel::try_parse_uri(&table_path)?;
         let snapshot = Snapshot::builder_for(table_url).build(engine.as_ref())?;

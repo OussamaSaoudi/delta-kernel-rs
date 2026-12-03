@@ -19,11 +19,10 @@
 //! throwaway server or schema.
 //!
 //! These tests prove the RPCs round-trip, not that the payloads are semantically correct.
-#![cfg(feature = "integration-test")]
 
 use std::sync::Arc;
 
-use delta_kernel::arrow::array::{ArrayRef, Int32Array, StringArray, StructArray};
+use delta_kernel::arrow::array::{ArrayRef, Int32Array, RecordBatch, StringArray, StructArray};
 use delta_kernel::arrow::datatypes::{DataType as ArrowDataType, Field};
 use delta_kernel::expressions::column_name;
 use delta_kernel::schema::{SchemaRef, schema_ref};
@@ -323,6 +322,6 @@ async fn live_create_table() {
 
     let scan = snapshot.scan_builder().build().expect("scan build failed");
     let batches = read_scan(&scan, engine.clone() as Arc<dyn Engine>).expect("read_scan failed");
-    let rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(rows, 3, "appended rows should be returned by the scan");
 }

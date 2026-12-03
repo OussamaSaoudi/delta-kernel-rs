@@ -1326,7 +1326,7 @@ mod tests {
         let scoped_batches: Vec<RecordBatch> = scoped
             .execute_op(Operation::QueryPlan(query))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<_>>()?;
         assert_eq!(scoped_batches, vec![batch]);
 
@@ -1557,7 +1557,7 @@ mod tests {
         let batches = SyncPlanExecutor::default()
             .execute_op(Operation::QueryPlan(plan))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<Vec<_>>>()?;
         assert_eq!(batches.len(), 1);
         let batch = &batches[0];
@@ -1665,7 +1665,7 @@ mod tests {
         let batches: Vec<RecordBatch> = scoped
             .execute_op(Operation::QueryPlan(query))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<_>>()?;
         assert_eq!(batches.len(), 1);
         let ids = batches[0]
@@ -1690,7 +1690,7 @@ mod tests {
         )?;
         let second = second_scope.execute_and_retain(
             "shared",
-            PlanBuilder::values(schema.clone(), vec![vec![2i64.into()]])?.build()?,
+            PlanBuilder::values(schema, vec![vec![2i64.into()]])?.build()?,
         )?;
         assert_ne!(first.id(), second.id());
 
@@ -1724,7 +1724,7 @@ mod tests {
         let batches: Vec<RecordBatch> = second_scope
             .execute_op(Operation::QueryPlan(query))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<_>>()?;
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
         Ok(())
@@ -1763,7 +1763,7 @@ mod tests {
         let batches: Vec<RecordBatch> = scoped
             .execute_op(Operation::QueryPlan(query))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<_>>()?;
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
         Ok(())

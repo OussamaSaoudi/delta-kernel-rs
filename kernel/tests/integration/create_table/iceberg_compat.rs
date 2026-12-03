@@ -153,10 +153,11 @@ fn v2_create_table_enables_column_mapping_and_nested_ids() -> delta_kernel::Resu
         nullable "data": { STRING => nullable [nullable INTEGER] },
     };
 
-    let _ = create_table(&table_path, schema, "Test/1.0", true)
+    create_table(&table_path, schema, "Test/1.0", true)
         .with_table_properties([("delta.enableIcebergCompatV2", "true")])
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
     let snapshot = Snapshot::builder_for(&table_path).build(engine.as_ref())?;
 
     // 1. IcebergCompatV2 and ColumnMapping are in the protocol; V2 did not pull in RowTracking.

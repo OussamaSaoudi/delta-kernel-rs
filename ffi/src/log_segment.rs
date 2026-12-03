@@ -300,7 +300,7 @@ mod tests {
             Protocol::try_new(1, 2, None::<Vec<TableFeature>>, None::<Vec<TableFeature>>).unwrap();
         let configuration = TableConfiguration::try_new(metadata, protocol, table_root, 3).unwrap();
         Snapshot::new(
-            LogSegment::try_new(files, root.clone(), Some(3), None).unwrap(),
+            LogSegment::try_new(files, root, Some(3), None).unwrap(),
             configuration,
         )
         .unwrap()

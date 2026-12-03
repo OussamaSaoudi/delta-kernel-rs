@@ -18,7 +18,7 @@ use delta_kernel::scan::StatsOptions;
 use delta_kernel::schema::schema_ref;
 use delta_kernel::table_features::ColumnMappingMode;
 use rstest::rstest;
-use serde_json::json;
+use serde_json::{Value, json};
 use test_utils::delta_kernel_default_engine::DefaultEngineBuilder;
 use test_utils::table_builder::{FeatureSet, LogState, TableConfig, unpartitioned, version_latest};
 use test_utils::{
@@ -201,7 +201,7 @@ fn scan_metadata_with_stats_columns_kernel_written(
 
             let json_num = json_stats
                 .get(NUM_RECORDS)
-                .and_then(|v| v.as_i64())
+                .and_then(Value::as_i64)
                 .expect("stats JSON must contain numRecords");
             assert_eq!(
                 json_num,

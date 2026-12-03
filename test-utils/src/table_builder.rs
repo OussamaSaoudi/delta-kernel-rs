@@ -84,6 +84,7 @@ use delta_kernel_default_engine::executor::tokio::{
 use delta_kernel_default_engine::{DefaultEngine, DefaultEngineBuilder};
 
 use crate::log_compaction::write_compaction_from_commits;
+use crate::resolve_table_path;
 
 // ===========================================================================
 // Sweep constants
@@ -1342,7 +1343,7 @@ impl TestTableBuilder {
             } if v2_supported => Some(CheckpointSpec::V2(V2CheckpointConfig::WithSidecar {
                 file_actions_per_sidecar_hint: *file_actions_per_sidecar_hint,
             })),
-            _ => None,
+            CheckpointFormat::Default | CheckpointFormat::V2WithSidecarsIfEnabled { .. } => None,
         };
         let checkpoints_at: HashSet<u64> =
             self.log_state.checkpoints_at().iter().copied().collect();
@@ -1362,16 +1363,16 @@ impl TestTableBuilder {
         }
         if !self.partition_columns.is_empty() {
             builder = builder.with_data_layout(DataLayout::partitioned(
-                self.partition_columns.iter().map(|s| s.as_str()),
+                self.partition_columns.iter().map(String::as_str),
             ));
         } else if !self.clustering_columns.is_empty() {
             builder = builder.with_data_layout(DataLayout::clustered(
-                self.clustering_columns.iter().map(|s| s.as_str()),
+                self.clustering_columns.iter().map(String::as_str),
             ));
         }
         let hint_state = self.log_state.last_checkpoint_hint();
         let hint_path = Path::from("_delta_log/_last_checkpoint");
-        let resolved_hint_path = crate::resolve_table_path(table_root, &hint_path)?;
+        let resolved_hint_path = resolve_table_path(table_root, &hint_path)?;
         // For Stale, capture the hint bytes kernel writes after the lowest checkpoint
         // and restore them at the end.
         let mut stale_hint_bytes: Option<Vec<u8>> = None;
@@ -1441,7 +1442,7 @@ impl TestTableBuilder {
         // files like `_last_checkpoint` are skipped.
         if let Some(n) = self.log_state.cleanup_before() {
             let log_dir = Path::from("_delta_log");
-            let resolved_log_dir = crate::resolve_table_path(table_root, &log_dir)?;
+            let resolved_log_dir = resolve_table_path(table_root, &log_dir)?;
             let listing = store
                 .list_with_delimiter(Some(&resolved_log_dir))
                 .await
@@ -1612,7 +1613,7 @@ fn generate_column(arrow_type: &ArrowDataType, rows: usize, base: i32) -> ArrayR
                 .map(|i| format!("bin_{}", base + i as i32).into_bytes())
                 .collect();
             Arc::new(BinaryArray::from(
-                values.iter().map(|v| v.as_slice()).collect::<Vec<_>>(),
+                values.iter().map(Vec::as_slice).collect::<Vec<_>>(),
             ))
         }
         ArrowDataType::Date32 => {
@@ -1874,67 +1875,65 @@ fn generate_partition_values(
 
 /// Generate a deterministic [`Scalar`] partition value for the given data type.
 fn scalar_for_type(data_type: &DataType, seed: usize) -> Scalar {
-    match data_type {
-        DataType::Primitive(p) => {
-            #[allow(unreachable_patterns)]
-            match p {
-                PrimitiveType::Boolean => Scalar::Boolean(seed.is_multiple_of(2)),
-                PrimitiveType::Byte => Scalar::Byte((seed % 100) as i8),
-                PrimitiveType::Short => Scalar::Short((seed % 100) as i16),
-                PrimitiveType::Integer => Scalar::Integer((seed % 100) as i32),
-                PrimitiveType::Long => Scalar::Long((seed * 1000) as i64),
-                PrimitiveType::Float => Scalar::Float(seed as f32 * 0.5),
-                PrimitiveType::Double => Scalar::Double(seed as f64 * 0.25),
-                PrimitiveType::String => Scalar::String(format!("part_{seed}")),
-                PrimitiveType::Binary => Scalar::Binary(format!("bin_{seed}").into_bytes()),
-                PrimitiveType::Date => {
-                    // Days since epoch (1970-01-01)
-                    Scalar::Date(18000 + seed as i32)
-                }
-                PrimitiveType::Timestamp => {
-                    // Microseconds since epoch (UTC)
-                    Scalar::Timestamp((18000 + seed as i64) * 86_400_000_000)
-                }
-                PrimitiveType::TimestampNtz => {
-                    // Microseconds since epoch (no timezone)
-                    Scalar::TimestampNtz((18000 + seed as i64) * 86_400_000_000)
-                }
-                PrimitiveType::Decimal(dt) => {
-                    let scale_factor = 10i128.pow(dt.scale() as u32);
-                    let bits = seed as i128 * scale_factor;
-                    Scalar::decimal(bits, dt.precision(), dt.scale())
-                        .expect("test seed produced invalid decimal")
-                }
-                PrimitiveType::Void => panic!("void type is not a valid partition column"),
-                // Intervals are physical integers: months (year-month) / microseconds (day-time).
-                PrimitiveType::IntervalYearMonth(dtype) => {
-                    let months = (seed % 100) as i32;
-                    let months = if *dtype == IntervalYearToMonthType::IntervalYear {
-                        months / 12 * 12
-                    } else {
-                        months
-                    };
-                    Scalar::interval_year_month(months, *dtype)
-                        .expect("test seed produced invalid interval year-month")
-                }
-                PrimitiveType::IntervalDayTime(dtype) => {
-                    let unit = match dtype {
-                        IntervalDayToSecondType::IntervalDay => 86_400_000_000,
-                        IntervalDayToSecondType::IntervalHour
-                        | IntervalDayToSecondType::IntervalDayToHour => 3_600_000_000,
-                        IntervalDayToSecondType::IntervalMinute
-                        | IntervalDayToSecondType::IntervalDayToMinute
-                        | IntervalDayToSecondType::IntervalHourToMinute => 60_000_000,
-                        _ => 1,
-                    };
-                    let micros = seed as i64 * unit;
-                    Scalar::interval_day_time(micros, *dtype)
-                        .expect("test seed produced invalid interval day-time")
-                }
-                other => panic!("{other:?} is not a valid partition column type"),
-            }
+    let DataType::Primitive(p) = data_type else {
+        panic!("partition columns must be primitive types, got: {data_type:?}");
+    };
+    #[allow(unreachable_patterns)]
+    match p {
+        PrimitiveType::Boolean => Scalar::Boolean(seed.is_multiple_of(2)),
+        PrimitiveType::Byte => Scalar::Byte((seed % 100) as i8),
+        PrimitiveType::Short => Scalar::Short((seed % 100) as i16),
+        PrimitiveType::Integer => Scalar::Integer((seed % 100) as i32),
+        PrimitiveType::Long => Scalar::Long((seed * 1000) as i64),
+        PrimitiveType::Float => Scalar::Float(seed as f32 * 0.5),
+        PrimitiveType::Double => Scalar::Double(seed as f64 * 0.25),
+        PrimitiveType::String => Scalar::String(format!("part_{seed}")),
+        PrimitiveType::Binary => Scalar::Binary(format!("bin_{seed}").into_bytes()),
+        PrimitiveType::Date => {
+            // Days since epoch (1970-01-01)
+            Scalar::Date(18000 + seed as i32)
         }
-        other => panic!("partition columns must be primitive types, got: {other:?}"),
+        PrimitiveType::Timestamp => {
+            // Microseconds since epoch (UTC)
+            Scalar::Timestamp((18000 + seed as i64) * 86_400_000_000)
+        }
+        PrimitiveType::TimestampNtz => {
+            // Microseconds since epoch (no timezone)
+            Scalar::TimestampNtz((18000 + seed as i64) * 86_400_000_000)
+        }
+        PrimitiveType::Decimal(dt) => {
+            let scale_factor = 10i128.pow(dt.scale() as u32);
+            let bits = seed as i128 * scale_factor;
+            Scalar::decimal(bits, dt.precision(), dt.scale())
+                .expect("test seed produced invalid decimal")
+        }
+        PrimitiveType::Void => panic!("void type is not a valid partition column"),
+        // Intervals are physical integers: months (year-month) / microseconds (day-time).
+        PrimitiveType::IntervalYearMonth(dtype) => {
+            let months = (seed % 100) as i32;
+            let months = if *dtype == IntervalYearToMonthType::IntervalYear {
+                months / 12 * 12
+            } else {
+                months
+            };
+            Scalar::interval_year_month(months, *dtype)
+                .expect("test seed produced invalid interval year-month")
+        }
+        PrimitiveType::IntervalDayTime(dtype) => {
+            let unit = match dtype {
+                IntervalDayToSecondType::IntervalDay => 86_400_000_000,
+                IntervalDayToSecondType::IntervalHour
+                | IntervalDayToSecondType::IntervalDayToHour => 3_600_000_000,
+                IntervalDayToSecondType::IntervalMinute
+                | IntervalDayToSecondType::IntervalDayToMinute
+                | IntervalDayToSecondType::IntervalHourToMinute => 60_000_000,
+                _ => 1,
+            };
+            let micros = seed as i64 * unit;
+            Scalar::interval_day_time(micros, *dtype)
+                .expect("test seed produced invalid interval day-time")
+        }
+        other => panic!("{other:?} is not a valid partition column type"),
     }
 }
 
@@ -1968,11 +1967,13 @@ pub(crate) fn default_schema() -> SchemaRef {
 
 #[cfg(test)]
 mod tests {
+
     use delta_kernel::object_store::ObjectStore;
     use delta_kernel::object_store::path::Path;
     use rstest::rstest;
 
     use super::*;
+    use crate::{read_metadata_configuration_from_store, read_scan};
 
     #[test]
     fn test_basic_build() -> delta_kernel::Result<()> {
@@ -2099,13 +2100,13 @@ mod tests {
         assert_eq!(
             config
                 .get("delta.dataSkippingNumIndexedCols")
-                .map(|s| s.as_str()),
+                .map(String::as_str),
             Some("2")
         );
         assert_eq!(
             config
                 .get("delta.dataSkippingStatsColumns")
-                .map(|s| s.as_str()),
+                .map(String::as_str),
             Some("int_col,long_col")
         );
         Ok(())
@@ -2117,7 +2118,7 @@ mod tests {
     ) -> KernelResult<std::collections::HashMap<String, String>> {
         let store = store.clone();
         block_on_sync(move || async move {
-            crate::read_metadata_configuration_from_store(store.as_ref(), version)
+            read_metadata_configuration_from_store(store.as_ref(), version)
                 .await
                 .map_err(|e| delta_kernel::KernelError::generic(e.to_string()))
         })
@@ -2309,8 +2310,8 @@ mod tests {
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
         let snap = Snapshot::builder_for(table.table_root()).build(engine.as_ref())?;
         let scan = snap.scan_builder().build()?;
-        let batches = crate::read_scan(&scan, engine)?;
-        let total: usize = batches.iter().map(|b| b.num_rows()).sum();
+        let batches = read_scan(&scan, engine)?;
+        let total: usize = batches.iter().map(RecordBatch::num_rows).sum();
         assert_eq!(total, 5);
         Ok(())
     }
@@ -2325,8 +2326,8 @@ mod tests {
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
         let snap = Snapshot::builder_for(table.table_root()).build(engine.as_ref())?;
         let scan = snap.scan_builder().build()?;
-        let batches = crate::read_scan(&scan, engine)?;
-        let total: usize = batches.iter().map(|b| b.num_rows()).sum();
+        let batches = read_scan(&scan, engine)?;
+        let total: usize = batches.iter().map(RecordBatch::num_rows).sum();
         assert_eq!(total, 10);
         Ok(())
     }
@@ -2345,9 +2346,9 @@ mod tests {
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
         let snap = Snapshot::builder_for(table.table_root()).build(engine.as_ref())?;
         let scan = snap.scan_builder().build()?;
-        let batches = crate::read_scan(&scan, engine)?;
+        let batches = read_scan(&scan, engine)?;
         assert!(!batches.is_empty(), "expected at least one batch");
-        let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+        let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
         assert_eq!(total_rows, rows_per_file);
         let expected_nulls_per_col = rows_per_file / NULL_RATE_EVERY_NTH;
         for batch in &batches {
@@ -2390,7 +2391,7 @@ mod tests {
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
         let snap = Snapshot::builder_for(table.table_root()).build(engine.as_ref())?;
         let scan = snap.scan_builder().build()?;
-        let batches = crate::read_scan(&scan, engine)?;
+        let batches = read_scan(&scan, engine)?;
         assert!(!batches.is_empty(), "expected at least one batch");
         let expected_nulls_per_col = rows_per_file / NULL_RATE_EVERY_NTH;
         for batch in &batches {
@@ -2433,8 +2434,8 @@ mod tests {
         let scan = snap.scan_builder().build()?;
         let engine_arc: Arc<dyn delta_kernel::Engine> =
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
-        let batches = crate::read_scan(&scan, engine_arc)?;
-        let total: usize = batches.iter().map(|b| b.num_rows()).sum();
+        let batches = read_scan(&scan, engine_arc)?;
+        let total: usize = batches.iter().map(RecordBatch::num_rows).sum();
         assert_eq!(total, 10);
         Ok(())
     }
@@ -2453,8 +2454,8 @@ mod tests {
         let scan = snap.scan_builder().build()?;
         let engine_arc: Arc<dyn delta_kernel::Engine> =
             Arc::new(DefaultEngineBuilder::new(table.store().clone()).build());
-        let batches = crate::read_scan(&scan, engine_arc)?;
-        let total: usize = batches.iter().map(|b| b.num_rows()).sum();
+        let batches = read_scan(&scan, engine_arc)?;
+        let total: usize = batches.iter().map(RecordBatch::num_rows).sum();
         assert_eq!(total, 30);
         Ok(())
     }
@@ -2789,7 +2790,7 @@ mod tests {
             Ok(result
                 .objects
                 .into_iter()
-                .filter_map(|m| m.location.filename().map(|s| s.to_string()))
+                .filter_map(|m| m.location.filename().map(ToString::to_string))
                 .collect())
         })
     }

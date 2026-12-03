@@ -113,6 +113,7 @@ pub unsafe extern "C" fn get_plan_based_engine(
 
 #[cfg(test)]
 mod tests {
+
     use bytes::Bytes;
     use delta_kernel::arrow::array::{Array, RecordBatch, StringArray};
     use delta_kernel::engine::arrow_data::ArrowEngineData;
@@ -125,12 +126,12 @@ mod tests {
     use super::*;
     use crate::error::EngineExecResult;
     use crate::ffi_test_utils::TEST_ERROR_ALLOCATORS;
-    use crate::free_engine;
     use crate::plans::result::CPlanResult;
+    use crate::{KernelBytesSlice, free_engine};
 
     extern "C" fn unreachable_callback(
         _context: NullableCvoid,
-        _plan_proto: crate::KernelBytesSlice,
+        _plan_proto: KernelBytesSlice,
         _out: *mut EngineExecResult<CPlanResult>,
     ) {
         unreachable!("callback should not run -- this test only constructs the engine");
@@ -138,7 +139,7 @@ mod tests {
 
     extern "C" fn unit_callback(
         _context: NullableCvoid,
-        _plan_proto: crate::KernelBytesSlice,
+        _plan_proto: KernelBytesSlice,
         out: *mut EngineExecResult<CPlanResult>,
     ) {
         unsafe { out.write(EngineExecResult::Success(CPlanResult::Unit)) };

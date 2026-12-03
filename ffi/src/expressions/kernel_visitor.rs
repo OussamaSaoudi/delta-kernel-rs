@@ -1,5 +1,6 @@
 //! Defines [`KernelExpressionVisitorState`]. This is a visitor that can be used to convert an
 //! engine's native expressions into kernel's [`Expression`] and [`Predicate`] types.
+
 use std::sync::Arc;
 
 use delta_kernel::KernelResult;
@@ -107,7 +108,7 @@ pub extern "C" fn visit_predicate_and(
     children: &mut EngineIterator,
 ) -> usize {
     let result = Predicate::and_from(
-        children.flat_map(|child| unwrap_kernel_predicate(state, child as usize)),
+        children.filter_map(|child| unwrap_kernel_predicate(state, child as usize)),
     );
     wrap_predicate(state, result)
 }
@@ -263,7 +264,7 @@ unsafe fn visit_expression_column_impl(
         .iter()
         .map(|slice| unsafe { String::try_from_slice(slice) })
         .collect::<KernelResult<Vec<String>>>()?;
-    if fields.iter().any(|field| field.is_empty()) {
+    if fields.iter().any(String::is_empty) {
         return Err(delta_kernel::KernelError::generic(
             "column field part must not be empty",
         ));
@@ -553,38 +554,36 @@ impl NullTypeTag {
     /// Returns `(tag, precision, scale)`. The `precision` and `scale` are only meaningful when
     /// `tag` is [`NullTypeTag::Decimal`]; they are zero for all other types.
     pub(crate) fn from_data_type(data_type: &DataType) -> (Self, u8, u8) {
-        match data_type {
-            DataType::Primitive(p) => match p {
-                PrimitiveType::Boolean => (Self::Boolean, 0, 0),
-                PrimitiveType::Byte => (Self::Byte, 0, 0),
-                PrimitiveType::Short => (Self::Short, 0, 0),
-                PrimitiveType::Integer => (Self::Integer, 0, 0),
-                PrimitiveType::Long => (Self::Long, 0, 0),
-                PrimitiveType::Float => (Self::Float, 0, 0),
-                PrimitiveType::Double => (Self::Double, 0, 0),
-                PrimitiveType::String => (Self::String, 0, 0),
-                PrimitiveType::Binary => (Self::Binary, 0, 0),
-                PrimitiveType::Date => (Self::Date, 0, 0),
-                PrimitiveType::Timestamp => (Self::Timestamp, 0, 0),
-                PrimitiveType::TimestampNtz => (Self::TimestampNtz, 0, 0),
-                PrimitiveType::IntervalYearMonth(_) => (Self::IntervalYearMonth, 0, 0),
-                PrimitiveType::IntervalDayTime(_) => (Self::IntervalDayTime, 0, 0),
-                PrimitiveType::Decimal(dt) => (Self::Decimal, dt.precision(), dt.scale()),
-                // Void has no dedicated FFI tag. The current predicate-construction path is
-                // not expected to produce a void-typed literal null; if one ever reaches this
-                // code we want it represented as a non-primitive null rather than a missing
-                // case, so this arm is a defensive fallback rather than part of the normal
-                // void-column path.
-                PrimitiveType::Void => (Self::NonPrimitive, 0, 0),
-                // A geometry/geography's coordinate reference system string doesn't fit the
-                // (tag, u8, u8) payload, so map to the NonPrimitive sentinel. See #2949 for
-                // real geo FFI support.
-                #[cfg(feature = "geo-type-in-dev")]
-                PrimitiveType::Geometry(_) | PrimitiveType::Geography(_) => {
-                    (Self::NonPrimitive, 0, 0)
-                }
-            },
-            _ => (Self::NonPrimitive, 0, 0),
+        let DataType::Primitive(p) = data_type else {
+            return (Self::NonPrimitive, 0, 0);
+        };
+        match p {
+            PrimitiveType::Boolean => (Self::Boolean, 0, 0),
+            PrimitiveType::Byte => (Self::Byte, 0, 0),
+            PrimitiveType::Short => (Self::Short, 0, 0),
+            PrimitiveType::Integer => (Self::Integer, 0, 0),
+            PrimitiveType::Long => (Self::Long, 0, 0),
+            PrimitiveType::Float => (Self::Float, 0, 0),
+            PrimitiveType::Double => (Self::Double, 0, 0),
+            PrimitiveType::String => (Self::String, 0, 0),
+            PrimitiveType::Binary => (Self::Binary, 0, 0),
+            PrimitiveType::Date => (Self::Date, 0, 0),
+            PrimitiveType::Timestamp => (Self::Timestamp, 0, 0),
+            PrimitiveType::TimestampNtz => (Self::TimestampNtz, 0, 0),
+            PrimitiveType::IntervalYearMonth(_) => (Self::IntervalYearMonth, 0, 0),
+            PrimitiveType::IntervalDayTime(_) => (Self::IntervalDayTime, 0, 0),
+            PrimitiveType::Decimal(dt) => (Self::Decimal, dt.precision(), dt.scale()),
+            // Void has no dedicated FFI tag. The current predicate-construction path is
+            // not expected to produce a void-typed literal null; if one ever reaches this
+            // code we want it represented as a non-primitive null rather than a missing
+            // case, so this arm is a defensive fallback rather than part of the normal
+            // void-column path.
+            PrimitiveType::Void => (Self::NonPrimitive, 0, 0),
+            // A geometry/geography's coordinate reference system string doesn't fit the
+            // (tag, u8, u8) payload, so map to the NonPrimitive sentinel. See #2949 for
+            // real geo FFI support.
+            #[cfg(feature = "geo-type-in-dev")]
+            PrimitiveType::Geometry(_) | PrimitiveType::Geography(_) => (Self::NonPrimitive, 0, 0),
         }
     }
 
@@ -683,7 +682,7 @@ pub extern "C" fn visit_predicate_or(
 ) -> usize {
     let result = Predicate::junction(
         JunctionPredicateOp::Or,
-        children.flat_map(|child| unwrap_kernel_predicate(state, child as usize)),
+        children.filter_map(|child| unwrap_kernel_predicate(state, child as usize)),
     );
     wrap_predicate(state, result)
 }
@@ -694,7 +693,7 @@ pub extern "C" fn visit_expression_struct(
     children: &mut EngineIterator,
 ) -> usize {
     let exprs: Vec<Expression> = children
-        .flat_map(|child| unwrap_kernel_expression(state, child as usize))
+        .filter_map(|child| unwrap_kernel_expression(state, child as usize))
         .collect();
     wrap_expression(state, Expression::struct_from(exprs))
 }
@@ -909,6 +908,7 @@ fn visit_predicate_opaque_with_eval_impl(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use std::os::raw::c_void;
 
     use delta_kernel::expressions::{MapToStructOptions, Scalar, col, lit};
     use delta_kernel::schema::{
@@ -917,6 +917,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::OptionalValue;
     use crate::expressions::FfiMapToStructOptions;
 
     #[rstest]
@@ -951,7 +952,7 @@ mod tests {
         let child = wrap_expression(&mut state, col!("partitionValues"));
         let invalid_utf8 = [0xff_u8];
         let options = FfiMapToStructOptions {
-            timestamp_timezone: crate::OptionalValue::Some(KernelStringSlice {
+            timestamp_timezone: OptionalValue::Some(KernelStringSlice {
                 ptr: invalid_utf8.as_ptr().cast(),
                 len: invalid_utf8.len(),
             }),
@@ -1281,7 +1282,6 @@ mod tests {
     // `EngineIterator` from a plain Vec without going through the C FFI.
     // ============================================================================
 
-    use std::os::raw::c_void;
     use std::ptr::NonNull;
 
     /// Backing buffer for a test `EngineIterator`: yields each id as a pointer (consumer casts back

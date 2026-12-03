@@ -1030,7 +1030,7 @@ async fn delete_stream_deletes_each_path() {
     let paths = futures::stream::iter([Ok(Path::from("a")), Ok(Path::from("b"))]).boxed();
     let deleted: Vec<_> = store.delete_stream(paths).collect::<Vec<_>>().await;
     assert_eq!(deleted.len(), 2);
-    assert!(deleted.iter().all(|r| r.is_ok()));
+    assert!(deleted.iter().all(Result::is_ok));
 }
 
 #[test]

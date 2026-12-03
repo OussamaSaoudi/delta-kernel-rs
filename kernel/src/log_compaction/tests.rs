@@ -231,7 +231,7 @@ fn test_version_filtering() {
     let snapshot_version = snapshot.version();
 
     if snapshot_version >= 1 {
-        let mut writer = LogCompactionWriter::try_new(snapshot.clone(), 0, 1).unwrap();
+        let mut writer = LogCompactionWriter::try_new(snapshot, 0, 1).unwrap();
 
         let result = writer.compaction_data(&engine);
         assert!(
@@ -252,22 +252,20 @@ fn test_version_filtering() {
 async fn test_no_compaction_staged_commits() {
     use std::sync::Arc;
 
-    use crate::actions::Add;
+    use crate::actions::{Add, Metadata, Protocol};
     use crate::engine::sync::SyncEngine;
     use crate::object_store::ObjectStoreExt as _;
     use crate::object_store::memory::InMemory;
     use crate::object_store::path::Path;
+    use crate::schema::schema_ref;
     use crate::table_features::TableFeature;
+    use crate::unit_test_utils::Action;
 
     // Set up in-memory store
     let store = Arc::new(InMemory::new());
     let engine = SyncEngine::new_with_store(store.clone());
 
     // Create basic commits with proper metadata and protocol
-    use crate::actions::{Metadata, Protocol};
-    use crate::schema::schema_ref;
-    use crate::unit_test_utils::Action;
-
     let metadata = Action::Metadata(
         Metadata::try_new(
             Some("test-table".into()),

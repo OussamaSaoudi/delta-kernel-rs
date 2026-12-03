@@ -511,7 +511,7 @@ fn apply_schema_to_inner(
     use DataType::*;
     let array: ArrayRef = match schema {
         #[cfg(feature = "udt-in-dev")]
-        UserDefined(udt) => {
+        DataType::UserDefined(udt) => {
             // Check physical type compatibility before rebuilding with logical nullability.
             ensure_data_types(udt.sql_type(), array.data_type(), ValidationMode::TypesOnly)?;
             // Column-mapping ancestry ends at the UDT boundary: nothing under `sqlType` carries a
@@ -548,6 +548,8 @@ mod apply_schema_validation_tests {
         TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
         TimestampSecondArray, make_array,
     };
+    #[cfg(feature = "udt-in-dev")]
+    use crate::arrow::array::{StringArray, new_empty_array};
     use crate::arrow::buffer::{BooleanBuffer, NullBuffer};
     use crate::arrow::datatypes::{
         DataType as ArrowDataType, Field as ArrowField, Fields, Schema as ArrowSchema, TimeUnit,
@@ -559,6 +561,8 @@ mod apply_schema_validation_tests {
     use crate::engine::arrow_utils::{ReorderIndex, list_type_with_element, reorder_struct_array};
     use crate::engine::test_utils::{ListFlavor, struct_list_fixture_as};
     use crate::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    #[cfg(feature = "udt-in-dev")]
+    use crate::schema::UserDefinedType;
     use crate::schema::{
         ColumnMetadataKey, DataType, MetadataValue, StructField, StructType, schema,
     };
@@ -620,21 +624,20 @@ mod apply_schema_validation_tests {
         DataType::from(schema! { not_null "x": LONG }),
     )]
     #[case::array(
-        DataType::from(crate::schema::ArrayType::new(DataType::LONG, true)),
-        DataType::from(crate::schema::ArrayType::new(DataType::LONG, false))
+        DataType::from(ArrayType::new(DataType::LONG, true)),
+        DataType::from(ArrayType::new(DataType::LONG, false))
     )]
     #[case::map(
-        DataType::from(crate::schema::MapType::new(DataType::STRING, DataType::LONG, true)),
-        DataType::from(crate::schema::MapType::new(DataType::STRING, DataType::LONG, false))
+        DataType::from(MapType::new(DataType::STRING, DataType::LONG, true)),
+        DataType::from(MapType::new(DataType::STRING, DataType::LONG, false))
     )]
     fn apply_schema_normalizes_udt_child_nullability(
         #[case] logical: DataType,
         #[case] physical: DataType,
     ) {
         let physical: ArrowDataType = (&physical).try_into_arrow().unwrap();
-        let input = crate::arrow::array::new_empty_array(&physical);
-        let udt =
-            crate::schema::UserDefinedType::try_new(logical.clone(), Default::default()).unwrap();
+        let input = new_empty_array(&physical);
+        let udt = UserDefinedType::try_new(logical.clone(), Default::default()).unwrap();
         let output = apply_schema_to(&input, &DataType::from(udt)).unwrap();
         let expected: ArrowDataType = (&logical).try_into_arrow().unwrap();
         assert_eq!(output.data_type(), &expected);
@@ -646,7 +649,7 @@ mod apply_schema_validation_tests {
     #[rstest]
     fn apply_schema_rejects_udt_struct_field_count_mismatch(#[values(1, 3)] count: usize) {
         let sql_type = DataType::from(schema! { nullable "x": LONG, nullable "y": LONG });
-        let udt = crate::schema::UserDefinedType::try_new(sql_type, Default::default()).unwrap();
+        let udt = UserDefinedType::try_new(sql_type, Default::default()).unwrap();
         let fields: Fields = (0..count)
             .map(|i| ArrowField::new(format!("field{i}"), ArrowDataType::Int64, false))
             .collect();
@@ -662,9 +665,8 @@ mod apply_schema_validation_tests {
     #[cfg(feature = "udt-in-dev")]
     #[test]
     fn apply_schema_rejects_udt_long_over_utf8() {
-        let input: ArrayRef = Arc::new(crate::arrow::array::StringArray::from(vec!["42"]));
-        let udt =
-            crate::schema::UserDefinedType::try_new(DataType::LONG, Default::default()).unwrap();
+        let input: ArrayRef = Arc::new(StringArray::from(vec!["42"]));
+        let udt = UserDefinedType::try_new(DataType::LONG, Default::default()).unwrap();
         assert!(apply_schema_to(&input, &DataType::from(udt)).is_err());
     }
 
@@ -916,7 +918,7 @@ mod apply_schema_validation_tests {
         let b_data = Int32Array::from(vec![4, 5, 6]);
 
         StructArray::try_new(
-            schema.fields.clone(),
+            schema.fields,
             vec![Arc::new(a_data), Arc::new(b_data)],
             None,
         )
@@ -951,7 +953,7 @@ mod apply_schema_validation_tests {
         let null_buffer = NullBuffer::new(BooleanBuffer::from(vec![true, false, true, false]));
 
         let struct_array = StructArray::try_new(
-            schema.fields.clone(),
+            schema.fields,
             vec![Arc::new(a_data), Arc::new(b_data)],
             Some(null_buffer),
         )

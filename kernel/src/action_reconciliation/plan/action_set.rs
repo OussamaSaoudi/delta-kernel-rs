@@ -1,7 +1,5 @@
 //! Replay intent and the source reads needed to reconstruct it.
 
-#![allow(dead_code)]
-
 use std::sync::LazyLock;
 
 use crate::KernelResult;

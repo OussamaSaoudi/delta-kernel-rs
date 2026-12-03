@@ -13,6 +13,7 @@ use delta_kernel::arrow::record_batch::RecordBatch;
 use delta_kernel::engine::arrow_data::EngineDataArrowExt as _;
 use delta_kernel::object_store::local::LocalFileSystem;
 use delta_kernel::parquet::arrow::ArrowWriter;
+use delta_kernel::parquet::file::metadata::RowGroupMetaData;
 use delta_kernel::parquet::file::properties::WriterProperties;
 use delta_kernel_default_engine::DefaultEngineBuilder;
 use serde_json::json;
@@ -45,7 +46,7 @@ fn write_large_parquet_to(path: &Path) -> Result<(), Box<dyn std::error::Error>>
     let total_row_group_size: i64 = parquet_metadata
         .row_groups()
         .iter()
-        .map(|rg| rg.total_byte_size())
+        .map(RowGroupMetaData::total_byte_size)
         .sum();
     println!("File size (compressed file size):    {file_size} bytes");
     println!("Total size (uncompressed file size): {total_row_group_size} bytes");

@@ -456,6 +456,7 @@ impl UrlExt for Url {
 
 #[cfg(test)]
 mod tests {
+
     use delta_kernel::object_store::local::LocalFileSystem;
     use test_utils::engine_contract::test_arrow_engine;
 
@@ -569,7 +570,7 @@ mod tests {
         let ct: CancellationTokenRef = token.clone();
 
         // Fire cancellation shortly after the block begins; the only way out is the cancel arm.
-        let firing = token.clone();
+        let firing = token;
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             firing.cancel();
@@ -600,7 +601,7 @@ mod tests {
         assert!(matches!(iter.next(), Some(Ok(0))));
         assert!(matches!(iter.next(), Some(Ok(1))));
 
-        let firing = token.clone();
+        let firing = token;
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             firing.cancel();

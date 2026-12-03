@@ -439,7 +439,7 @@ async fn test_same_phy_name_different_path(
     // Scan back and verify the round-tripped rows.
     let scan = snapshot.scan_builder().build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 2, "expected 2 rows back");
     let combined = StructArray::from(batches[0].clone());
     let outer1_a: &Int32Array = resolve_struct_field(&combined, &["outer1".into(), "a".into()]);
@@ -545,7 +545,7 @@ async fn test_read_and_append_tolerates_stale_column_mapping_when_disabled()
 
     let scan = post_write.scan_builder().build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 2, "expected the two written rows back");
     Ok(())
 }

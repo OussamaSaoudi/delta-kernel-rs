@@ -238,20 +238,23 @@ fn format_day_time_interval(data: &IntervalDayTimeData) -> KernelResult<String> 
     let (secs, total_mins) = (total_secs % 60, total_secs / 60);
     let (mins, total_hours) = (total_mins % 60, total_mins / 60);
     let (hours, days) = (total_hours % 24, total_hours / 24);
-    use IntervalDayToSecondType::*;
     let body = match data.ty() {
-        IntervalDay => format!("{days}"),
-        IntervalHour => format!("{total_hours}"),
-        IntervalMinute => format!("{total_mins}"),
-        IntervalSecond => format!("{total_secs}{separator}{fraction}"),
-        IntervalDayToHour => format!("{days} {hours:02}"),
-        IntervalDayToMinute => format!("{days} {hours:02}:{mins:02}"),
-        IntervalDayToSecond => {
+        IntervalDayToSecondType::IntervalDay => format!("{days}"),
+        IntervalDayToSecondType::IntervalHour => format!("{total_hours}"),
+        IntervalDayToSecondType::IntervalMinute => format!("{total_mins}"),
+        IntervalDayToSecondType::IntervalSecond => format!("{total_secs}{separator}{fraction}"),
+        IntervalDayToSecondType::IntervalDayToHour => format!("{days} {hours:02}"),
+        IntervalDayToSecondType::IntervalDayToMinute => format!("{days} {hours:02}:{mins:02}"),
+        IntervalDayToSecondType::IntervalDayToSecond => {
             format!("{days} {hours:02}:{mins:02}:{secs:02}{separator}{fraction}")
         }
-        IntervalHourToMinute => format!("{total_hours}:{mins:02}"),
-        IntervalHourToSecond => format!("{total_hours}:{mins:02}:{secs:02}{separator}{fraction}"),
-        IntervalMinuteToSecond => format!("{total_mins}:{secs:02}{separator}{fraction}"),
+        IntervalDayToSecondType::IntervalHourToMinute => format!("{total_hours}:{mins:02}"),
+        IntervalDayToSecondType::IntervalHourToSecond => {
+            format!("{total_hours}:{mins:02}:{secs:02}{separator}{fraction}")
+        }
+        IntervalDayToSecondType::IntervalMinuteToSecond => {
+            format!("{total_mins}:{secs:02}{separator}{fraction}")
+        }
     };
     let qualifier = data.ty().to_string();
     let qualifier = qualifier

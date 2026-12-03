@@ -5,7 +5,7 @@ use unity_catalog_delta_client_api::{TableIdentifier, UpdateTableClient, UpdateT
 use url::Url;
 
 use crate::config::ClientConfig;
-use crate::error::Error;
+use crate::error::{Error, Result as RestResult};
 use crate::http::{build_http_client, handle_empty_response};
 
 /// REST implementation of [`UpdateTableClient`].
@@ -17,17 +17,17 @@ pub struct UCUpdateTableRestClient {
 
 impl UCUpdateTableRestClient {
     /// Create from config.
-    pub fn new(config: ClientConfig) -> crate::error::Result<Self> {
+    pub fn new(config: ClientConfig) -> RestResult<Self> {
         Ok(Self {
             http_client: build_http_client(&config)?,
-            base_url: config.workspace_url.clone(),
+            base_url: config.workspace_url,
         })
     }
 
     /// Create from an existing reqwest client and config.
     pub fn with_http_client(http_client: reqwest::Client, config: ClientConfig) -> Self {
         Self {
-            base_url: config.workspace_url.clone(),
+            base_url: config.workspace_url,
             http_client,
         }
     }
@@ -40,7 +40,7 @@ impl UpdateTableClient for UCUpdateTableRestClient {
         target: &TableIdentifier,
         request: UpdateTableRequest,
     ) -> unity_catalog_delta_client_api::Result<()> {
-        let result: crate::error::Result<()> = async {
+        let result: RestResult<()> = async {
             let path = format!(
                 "delta/v1/catalogs/{}/schemas/{}/tables/{}",
                 target.catalog, target.schema, target.table

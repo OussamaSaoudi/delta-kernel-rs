@@ -89,7 +89,7 @@ pub unsafe extern "C" fn get_testing_kernel_expression() -> Handle<SharedExpress
 
     let map_type = MapType::new(DataType::STRING, DataType::STRING, false);
     let map_data = MapData::try_new(
-        map_type.clone(),
+        map_type,
         [
             ("key1".to_string(), "val1".to_string()),
             ("key2".to_string(), "val2".to_string()),

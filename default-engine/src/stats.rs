@@ -932,6 +932,7 @@ fn null_count_only_column_names(
 
 #[cfg(test)]
 mod tests {
+
     use delta_kernel::arrow::array::{
         Array, AsArray, BinaryArray, Decimal128Array, DictionaryArray, Float64Array, Int32Array,
         Int64Array, ListArray, MapArray, NullArray, RecordBatchOptions, StringArray,
@@ -1035,7 +1036,7 @@ mod tests {
         let child = Field::new("uri", dict_type.clone(), true);
         // The struct is null in the first row, so its `uri` is null there too.
         let s = StructArray::new(
-            Fields::from(vec![child.clone()]),
+            Fields::from(vec![child]),
             vec![dict()],
             Some(NullBuffer::from(vec![false, true, true])),
         );
@@ -2334,12 +2335,11 @@ mod tests {
 
         let add = commit_data
             .lines()
-            .filter_map(|line| {
+            .find_map(|line| {
                 let action: serde_json::Value =
                     serde_json::from_str(line).expect("parse JSON line");
                 action.get("add").cloned()
             })
-            .next()
             .expect("commit 1 has an add action");
         let spark_stats: serde_json::Value =
             serde_json::from_str(add["stats"].as_str().expect("stats str"))

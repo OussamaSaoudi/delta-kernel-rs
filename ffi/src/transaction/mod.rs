@@ -116,6 +116,8 @@ use create_table::{collect_create_table_columns, create_table_txn_builder_with_d
 
 #[cfg(test)]
 mod tests {
+
+    use std::num::NonZero;
     use std::os::raw::c_void;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -174,8 +176,11 @@ mod tests {
     };
 
     use super::*;
+    use crate::delta_types::FfiStringArray as FfiFfiStringArray;
     use crate::engine_funcs::{free_expression_evaluator, new_expression_evaluator};
     use crate::expressions::free_kernel_expression;
+    use crate::expressions::kernel_visitor::NullTypeTag;
+    use crate::ffi_test_utils::TEST_ERROR_ALLOCATORS as FfiTEST_ERROR_ALLOCATORS;
     #[cfg(feature = "geo-type-in-dev")]
     use crate::schema_visitor::visit_field_geometry;
     use crate::schema_visitor::{
@@ -183,7 +188,8 @@ mod tests {
     };
     use crate::{
         KernelStringSlice, NullableCvoid, OptionalValue, Url, free_engine, free_schema,
-        free_snapshot, kernel_bytes_slice, kernel_string_slice, logical_schema, version,
+        free_snapshot, kernel_bytes_slice, kernel_string_slice, logical_schema,
+        snapshot_physical_schema, version,
     };
 
     const ZERO_UUID: &str = "00000000-0000-0000-0000-000000000000";
@@ -849,10 +855,10 @@ mod tests {
                 let snapshot = unsafe {
                     build_snapshot(kernel_string_slice!(table_url_str), engine.shallow_copy())
                 };
-                let physical = unsafe { crate::snapshot_physical_schema(snapshot.shallow_copy()) };
+                let physical = unsafe { snapshot_physical_schema(snapshot.shallow_copy()) };
                 assert_eq!(unsafe { physical.as_ref() }.num_fields(), 2);
                 unsafe {
-                    crate::free_schema(physical);
+                    free_schema(physical);
                     free_snapshot(snapshot);
                     free_write_context(context);
                 }
@@ -1128,7 +1134,7 @@ mod tests {
                 partition_value::partition_value_map_insert_null(
                     partition_values.shallow_copy(),
                     kernel_string_slice!(part_name),
-                    crate::expressions::kernel_visitor::NullTypeTag::Integer as u8,
+                    NullTypeTag::Integer as u8,
                     0,
                     0,
                     engine.shallow_copy(),
@@ -1716,19 +1722,22 @@ mod tests {
         use crate::delta_kernel_unity_catalog::{
             CommitRequest, free_uc_commit_client, get_uc_commit_client, get_uc_committer,
         };
-        use crate::{Handle, NullableCvoid, OptionalValue, snapshot_publish_with_committer};
+        use crate::{
+            ExclusiveRustString, Handle, NullableCvoid, OptionalValue,
+            snapshot_publish_with_committer,
+        };
 
         #[unsafe(no_mangle)]
         extern "C" fn test_uc_commit(
             context: NullableCvoid,
             request: CommitRequest,
-        ) -> OptionalValue<Handle<crate::ExclusiveRustString>> {
+        ) -> OptionalValue<Handle<ExclusiveRustString>> {
             let context = cast_test_context(context).unwrap();
             context.commit_called = true;
 
             let table_id = unsafe { String::try_from_slice(&request.table_id).unwrap() };
 
-            context.last_commit_table_id = Some(table_id.clone());
+            context.last_commit_table_id = Some(table_id);
 
             // Capture the staged commit file name if present
             if let OptionalValue::Some(commit_info) = request.commit_info {
@@ -1845,13 +1854,11 @@ mod tests {
 
             // UC committer returns success from our mock callback
             let committed = ok_or_panic(commit_result);
-            let post_commit_snapshot =
-                match unsafe { committed_transaction_post_commit_snapshot(&committed) } {
-                    OptionalValue::Some(snapshot) => snapshot,
-                    OptionalValue::None => {
-                        panic!("UC commit should produce a post-commit snapshot")
-                    }
-                };
+            let OptionalValue::Some(post_commit_snapshot) =
+                (unsafe { committed_transaction_post_commit_snapshot(&committed) })
+            else {
+                panic!("UC commit should produce a post-commit snapshot");
+            };
             assert_eq!(unsafe { version(post_commit_snapshot.shallow_copy()) }, 1);
 
             let publish_committer = unsafe {
@@ -3453,7 +3460,7 @@ mod tests {
                 .map(String::as_str),
             Some("kernel")
         );
-        assert_eq!(props.checkpoint_interval.map(|v| v.get()), Some(7));
+        assert_eq!(props.checkpoint_interval.map(NonZero::get), Some(7));
         unsafe {
             free_snapshot(reloaded);
             free_snapshot(snapshot);
@@ -4241,11 +4248,10 @@ mod tests {
 
         assert_eq!(unsafe { committed_transaction_version(&committed) }, 0);
 
-        let snap = match unsafe { committed_transaction_post_commit_snapshot(&committed) } {
-            OptionalValue::Some(snap) => snap,
-            OptionalValue::None => {
-                panic!("create_table commit should produce a post-commit snapshot")
-            }
+        let OptionalValue::Some(snap) =
+            (unsafe { committed_transaction_post_commit_snapshot(&committed) })
+        else {
+            panic!("create_table commit should produce a post-commit snapshot");
         };
         assert_eq!(unsafe { version(snap.shallow_copy()) }, 0);
 
@@ -4280,20 +4286,18 @@ mod tests {
         let v = unsafe { committed_transaction_version(&committed) };
         assert_eq!(v, 2);
 
-        let snap = match unsafe { committed_transaction_post_commit_snapshot(&committed) } {
-            OptionalValue::Some(snap) => snap,
-            OptionalValue::None => {
-                panic!("existing-table commit should produce a post-commit snapshot")
-            }
+        let OptionalValue::Some(snap) =
+            (unsafe { committed_transaction_post_commit_snapshot(&committed) })
+        else {
+            panic!("existing-table commit should produce a post-commit snapshot");
         };
         assert_eq!(unsafe { version(snap.shallow_copy()) }, v);
 
         // Calling the accessor a second time must yield an independent handle (Arc clone).
-        let snap2 = match unsafe { committed_transaction_post_commit_snapshot(&committed) } {
-            OptionalValue::Some(snap) => snap,
-            OptionalValue::None => {
-                panic!("existing-table commit should produce a second post-commit snapshot")
-            }
+        let OptionalValue::Some(snap2) =
+            (unsafe { committed_transaction_post_commit_snapshot(&committed) })
+        else {
+            panic!("existing-table commit should produce a second post-commit snapshot");
         };
         assert_eq!(unsafe { version(snap2.shallow_copy()) }, v);
 
@@ -4357,7 +4361,7 @@ mod tests {
             props
                 .unknown_properties
                 .get("custom.key")
-                .map(|s| s.as_str()),
+                .map(String::as_str),
             Some("custom_value")
         );
 
@@ -4595,7 +4599,7 @@ mod tests {
         let required_name = "required";
         let parent_parts = [kernel_string_slice!(profile_name)];
         let parent = FfiColumnName {
-            path: unsafe { crate::delta_types::FfiStringArray::new_unsafe(&parent_parts) },
+            path: unsafe { FfiFfiStringArray::new_unsafe(&parent_parts) },
         };
         let added_fields = vec![StructField::nullable("added", DataType::LONG)];
         let added_field = EngineSchema {
@@ -4616,7 +4620,7 @@ mod tests {
             kernel_string_slice!(required_name),
         ];
         let nullable_column = FfiColumnName {
-            path: unsafe { crate::delta_types::FfiStringArray::new_unsafe(&nullable_parts) },
+            path: unsafe { FfiFfiStringArray::new_unsafe(&nullable_parts) },
         };
         builder = ok_or_panic(unsafe {
             update_table_txn_builder_set_nullable(builder, &nullable_column, engine.shallow_copy())
@@ -4746,7 +4750,7 @@ mod tests {
             get_engine_data(
                 file_info.array,
                 &file_info.schema,
-                &crate::ffi_test_utils::TEST_ERROR_ALLOCATORS,
+                &FfiTEST_ERROR_ALLOCATORS,
             )
         });
         unsafe { update_table_txn_add_files(txn.shallow_copy(), file_info_engine_data) };
@@ -5090,6 +5094,7 @@ mod tests {
     /// is only obtainable after [`update_table_txn_ack_column_defaults`]. The column-default
     /// accessors themselves are tested in [`crate::column_default`].
     mod column_default_ack_gate {
+
         use delta_kernel_ffi::column_default::{
             update_table_txn_ack_column_defaults, update_table_txn_visit_top_level_column_defaults,
         };

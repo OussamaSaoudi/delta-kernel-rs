@@ -317,6 +317,7 @@ pub struct Workload {
 
 #[cfg(test)]
 mod tests {
+
     use rstest::rstest;
 
     use super::*;
@@ -341,7 +342,7 @@ mod tests {
         #[case] expected: bool,
     ) {
         let info = make_table_info(table_tags);
-        let required: Vec<String> = required.iter().map(|s| s.to_string()).collect();
+        let required: Vec<String> = required.iter().map(ToString::to_string).collect();
         assert_eq!(info.matches_tags(&required), expected);
     }
 
@@ -409,7 +410,7 @@ mod tests {
         assert_eq!(table_info.name, expected_name);
         assert_eq!(table_info.description, expected_description);
         assert_eq!(table_info.table_path, expected_table_path);
-        let expected_tags: Vec<String> = expected_tags.iter().map(|s| s.to_string()).collect();
+        let expected_tags: Vec<String> = expected_tags.iter().map(ToString::to_string).collect();
         assert_eq!(table_info.tags, expected_tags);
     }
 

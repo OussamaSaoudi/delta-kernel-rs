@@ -103,7 +103,7 @@ fn extract_column_values(input: &[RecordBatch], name: &ColumnName) -> KernelResu
 
 // Thin wrapper around arrow `interleave` that converts our `&[ArrayRef]` into `&[&dyn Array]`
 fn interleave_column_values(arrays: &[ArrayRef], indices: &[InputRow]) -> KernelResult<ArrayRef> {
-    let refs = Vec::from_iter(arrays.iter().map(|c| c.as_ref()));
+    let refs = Vec::from_iter(arrays.iter().map(AsRef::as_ref));
     Ok(interleave(&refs, indices)?)
 }
 
@@ -437,7 +437,7 @@ mod tests {
     use super::*;
     use crate::arrow::array::{BooleanArray, StringArray, StructArray};
     use crate::arrow::buffer::NullBuffer;
-    use crate::arrow::datatypes::Field;
+    use crate::arrow::datatypes::{Field, Fields};
     use crate::expressions::column_name;
     use crate::schema::schema_ref;
 
@@ -483,7 +483,7 @@ mod tests {
     fn first_non_null_on_struct_field(
         #[values(false, true)] all_children_null: bool,
     ) -> KernelResult<()> {
-        let fields: crate::arrow::datatypes::Fields = vec![
+        let fields: Fields = vec![
             Arc::new(Field::new("path", ArrowDataType::Utf8, true)),
             Arc::new(Field::new("size", ArrowDataType::Int64, true)),
         ]

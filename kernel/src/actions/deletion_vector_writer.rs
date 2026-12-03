@@ -369,6 +369,7 @@ impl<'a, W: Write> StreamingDeletionVectorWriter<'a, W> {
 
 #[cfg(test)]
 mod tests {
+
     use std::io::Cursor;
 
     use derive_more::Constructor;
@@ -444,6 +445,7 @@ mod tests {
         use url::Url;
 
         use crate::Engine;
+        use crate::engine::sync::SyncEngine;
 
         // Create a temporary directory and file
         let temp_dir = tempdir().unwrap();
@@ -473,7 +475,6 @@ mod tests {
         assert!(write_result.size_in_bytes > 0); // Still has magic number
 
         // Read back using the descriptor to verify empty bitmap can be read
-        use crate::engine::sync::SyncEngine;
         let engine = SyncEngine::new();
         let storage = engine.storage_handler();
 
@@ -580,6 +581,7 @@ mod tests {
         use url::Url;
 
         use crate::Engine;
+        use crate::engine::sync::SyncEngine;
 
         // Custom DeletionVector implementation that wraps an array of u64
         #[derive(Constructor)]
@@ -629,7 +631,6 @@ mod tests {
         assert!(write_result.size_in_bytes > 0);
 
         // Read back using the descriptor to verify the data was written correctly
-        use crate::engine::sync::SyncEngine;
         let engine = SyncEngine::new();
         let storage = engine.storage_handler();
 
@@ -704,7 +705,7 @@ mod tests {
         let table_path = Url::parse("s3://my-bucket/delta_table/").unwrap();
         let prefix = String::from("dv");
 
-        let dv_path = DeletionVectorPath::new(table_path.clone(), prefix);
+        let dv_path = DeletionVectorPath::new(table_path, prefix);
 
         let write_result = DeletionVectorWriteResult {
             offset: 42,
@@ -732,6 +733,7 @@ mod tests {
         use url::Url;
 
         use crate::Engine;
+        use crate::engine::sync::SyncEngine;
 
         // Create a temporary directory and file
         let temp_dir = tempdir().unwrap();
@@ -770,7 +772,6 @@ mod tests {
         drop(file); // Ensure file is closed
 
         // Create a storage handler using sync engine
-        use crate::engine::sync::SyncEngine;
         let engine = SyncEngine::new();
         let storage = engine.storage_handler();
 

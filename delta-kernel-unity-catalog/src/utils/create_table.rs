@@ -420,12 +420,13 @@ mod tests {
 
         // Create a table (version 0) and append (version 1).
         let disk_props = get_required_properties_for_disk("test-table-id");
-        let _ = create_table(table_path, schema, "Test/1.0", true)
+        create_table(table_path, schema, "Test/1.0", true)
             .with_table_properties(disk_props)
             .build(&engine, Box::new(TestCatalogCommitter))
             .unwrap()
             .commit(&engine)
-            .unwrap();
+            .unwrap()
+            .unwrap_committed();
         let v0_snapshot = Snapshot::builder_for(table_path)
             .with_max_catalog_version(0)
             .build(&engine)

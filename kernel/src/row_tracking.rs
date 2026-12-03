@@ -1,6 +1,5 @@
 // Allow unreachable_pub because this module is pub when test-utils is enabled,
 // making the pub items reachable from integration tests.
-#![allow(unreachable_pub)]
 
 use std::sync::LazyLock;
 
@@ -51,7 +50,7 @@ pub(crate) fn parse_row_tracking_high_water_mark(configuration: &str) -> KernelR
 }
 
 impl TryFrom<RowTrackingDomainMetadata> for DomainMetadata {
-    type Error = crate::KernelError;
+    type Error = KernelError;
 
     fn try_from(metadata: RowTrackingDomainMetadata) -> KernelResult<Self> {
         Ok(DomainMetadata::new(
@@ -268,18 +267,16 @@ mod tests {
     }
 
     #[test]
-    fn test_visit_wrong_getter_count() -> KernelResult<()> {
+    fn test_visit_wrong_getter_count() {
         let mut visitor = RowTrackingVisitor::new(Some(0));
         let wrong_getters: Vec<&dyn GetData<'_>> = vec![]; // No getters instead of expected count
 
         let result = visitor.visit(1, &wrong_getters);
         assert_result_error_with_message(result, "Wrong number of RowTrackingVisitor getters");
-
-        Ok(())
     }
 
     #[test]
-    fn test_visit_missing_num_records() -> KernelResult<()> {
+    fn test_visit_missing_num_records() {
         let mut visitor = RowTrackingVisitor::new(Some(0));
         let num_records_mock = MockGetData::new(vec![None]); // Missing numRecords
         let getters = create_getters(&num_records_mock);
@@ -289,8 +286,6 @@ mod tests {
             result,
             &format!("{NUM_RECORDS} must be present in Add actions when row tracking is enabled"),
         );
-
-        Ok(())
     }
 
     #[test]

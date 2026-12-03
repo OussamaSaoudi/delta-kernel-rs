@@ -196,7 +196,7 @@ fn evaluate_struct_patch_expression(
     let mut next_output_type = || {
         output_schema_iter
             .next()
-            .map(|field| field.data_type())
+            .map(StructField::data_type)
             .ok_or_else(|| KernelError::generic("Too few fields in output schema"))
     };
 
@@ -290,35 +290,34 @@ pub fn evaluate_expression(
     batch: &RecordBatch,
     result_type: Option<&DataType>,
 ) -> KernelResult<ArrayRef> {
-    use BinaryExpressionOp::*;
     use Expression::*;
     use UnaryExpressionOp::*;
     use VariadicExpressionOp::*;
     match (expression, result_type) {
-        (Literal(scalar), _) => {
+        (Expression::Literal(scalar), _) => {
             validate_array_type(scalar.to_array(batch.num_rows())?, result_type)
         }
         (Column(name), _) => validate_array_type(extract_column(batch, name)?, result_type),
         (Struct(fields, nullability), Some(DataType::Struct(output_schema))) => {
             evaluate_struct_expression(fields, batch, output_schema, nullability.as_ref())
         }
-        (Struct(..), dt) => Err(KernelError::Generic(format!(
+        (Expression::Struct(..), dt) => Err(KernelError::Generic(format!(
             "Struct expression expects a DataType::Struct result, but got {dt:?}"
         ))),
-        (StructPatch(patch), Some(DataType::Struct(output_schema))) => {
+        (Expression::StructPatch(patch), Some(DataType::Struct(output_schema))) => {
             evaluate_struct_patch_expression(patch, batch, output_schema)
         }
-        (StructPatch(_), _) => Err(KernelError::generic(
+        (Expression::StructPatch(_), _) => Err(KernelError::generic(
             "Data type is required to evaluate struct patch expressions",
         )),
-        (Predicate(pred), None | Some(&DataType::BOOLEAN)) => {
+        (Expression::Predicate(pred), None | Some(&DataType::BOOLEAN)) => {
             let result = evaluate_predicate(pred, batch, false)?;
             Ok(Arc::new(result))
         }
-        (Predicate(_), Some(data_type)) => Err(KernelError::generic(format!(
+        (Expression::Predicate(_), Some(data_type)) => Err(KernelError::generic(format!(
             "Predicate evaluation produces boolean output, but caller expects {data_type:?}"
         ))),
-        (Unary(UnaryExpression { op, expr }), result_type) => {
+        (Expression::Unary(UnaryExpression { op, expr }), result_type) => {
             let output_type = match op {
                 ToJson { .. } | UriEncodeFileLocation => DataType::STRING,
             };
@@ -331,7 +330,7 @@ pub fn evaluate_expression(
             }
             let input = evaluate_expression(expr, batch, None)?;
             match op {
-                ToJson {
+                UnaryExpressionOp::ToJson {
                     full_precision_timestamps,
                 } => {
                     let formats = if *full_precision_timestamps {
@@ -344,23 +343,23 @@ pub fn evaluate_expression(
                 UriEncodeFileLocation => map_changed_strings(&input, op, uri_encode_location),
             }
         }
-        (Binary(BinaryExpression { op, left, right }), _) => {
+        (Expression::Binary(BinaryExpression { op, left, right }), _) => {
             let left_arr = evaluate_expression(left.as_ref(), batch, None)?;
             let right_arr = evaluate_expression(right.as_ref(), batch, None)?;
 
             type Operation = fn(&dyn Datum, &dyn Datum) -> KernelResult<ArrayRef, ArrowError>;
             let eval: Operation = match op {
-                Plus => add,
-                Minus => sub,
-                Multiply => mul,
-                Divide => div,
+                BinaryExpressionOp::Plus => add,
+                BinaryExpressionOp::Minus => sub,
+                BinaryExpressionOp::Multiply => mul,
+                BinaryExpressionOp::Divide => div,
             };
 
             validate_array_type(eval(&left_arr, &right_arr)?, result_type)
         }
         (
-            Variadic(VariadicExpression {
-                op: Coalesce,
+            Expression::Variadic(VariadicExpression {
+                op: VariadicExpressionOp::Coalesce,
                 exprs,
             }),
             result_type,
@@ -395,7 +394,7 @@ pub fn evaluate_expression(
                 ))),
             }
         }
-        (ParseJson(p), _) => {
+        (Expression::ParseJson(p), _) => {
             let json_arr = evaluate_expression(&p.json_expr, batch, Some(&DataType::STRING))?;
             // Coarser backstop for genuinely malformed JSON (incomplete records, unmatched
             // braces, etc.). Cell-level type-parse failures in failure-prone leaves
@@ -416,16 +415,16 @@ pub fn evaluate_expression(
                 }
             }
         }
-        (MapToStruct(m), Some(DataType::Struct(output_schema))) => {
+        (Expression::MapToStruct(m), Some(DataType::Struct(output_schema))) => {
             let map_arr = evaluate_expression(&m.map_expr, batch, None)?;
             let timestamp_timezone = TimestampTimezone::try_from_options(&m.options)?;
             let result = evaluate_map_to_struct(&map_arr, output_schema, timestamp_timezone)?;
             Ok(Arc::new(result) as ArrayRef)
         }
-        (MapToStruct(_), dt) => Err(KernelError::Generic(format!(
+        (Expression::MapToStruct(_), dt) => Err(KernelError::Generic(format!(
             "MapToStruct expression requires a DataType::Struct result type, but got {dt:?}"
         ))),
-        (Cast(c), result_type) => {
+        (Expression::Cast(c), result_type) => {
             let input = evaluate_expression(&c.expr, batch, None)?;
             let target = ArrowDataType::try_from_kernel(&c.target)?;
             // Arrow errors (rather than nulls per-value) on a type pair it cannot cast; degrade
@@ -509,7 +508,7 @@ fn evaluate_array_expression(
     // Build the flat values buffer in row-major order: row r is [arr_0[r], ..., arr_{n-1}[r]].
     // `MutableArrayData` is type-erased (works for any element type) and avoids the
     // (num_rows * n)-sized indices buffer that `arrow_select::interleave` would require.
-    let array_data: Vec<ArrayData> = element_arrays.iter().map(|a| a.to_data()).collect();
+    let array_data: Vec<ArrayData> = element_arrays.iter().map(Array::to_data).collect();
     let total_len = num_rows.checked_mul(n).ok_or_else(|| {
         KernelError::generic(format!(
             "Array expression length overflows usize: num_rows={num_rows} * inputs={n}"
@@ -630,7 +629,7 @@ fn evaluate_case_when(
             "CASE WHEN branches must have the same type",
         ));
     }
-    let values = arrays.iter().map(|array| array.as_ref()).collect_vec();
+    let values = arrays.iter().map(AsRef::as_ref).collect_vec();
     validate_array_type(interleave(&values, &output_row_sources)?, result_type)
 }
 
@@ -697,10 +696,10 @@ fn cast_list_elements(
 /// supports limited conversions (see code for exactly which).
 fn arrow_convert_to_non_view_type(vals: Arc<dyn Array>) -> KernelResult<Arc<dyn Array>> {
     match vals.data_type() {
-        ArrowDataType::List(field) => cast_list_elements(&vals, field, ViewCast::ToNonView),
-        ArrowDataType::LargeList(field) => cast_list_elements(&vals, field, ViewCast::ToNonView),
-        ArrowDataType::ListView(field) => cast_list_elements(&vals, field, ViewCast::ToNonView),
-        ArrowDataType::LargeListView(field) => {
+        ArrowDataType::List(field)
+        | ArrowDataType::LargeList(field)
+        | ArrowDataType::ListView(field)
+        | ArrowDataType::LargeListView(field) => {
             cast_list_elements(&vals, field, ViewCast::ToNonView)
         }
         ArrowDataType::Utf8View => Ok(cast(&vals, &ArrowDataType::Utf8)?),
@@ -713,10 +712,10 @@ fn arrow_convert_to_non_view_type(vals: Arc<dyn Array>) -> KernelResult<Arc<dyn 
 /// Other nested types are preserved.
 fn arrow_convert_to_view_type(vals: Arc<dyn Array>) -> KernelResult<Arc<dyn Array>> {
     match vals.data_type() {
-        ArrowDataType::List(field) => cast_list_elements(&vals, field, ViewCast::ToView),
-        ArrowDataType::LargeList(field) => cast_list_elements(&vals, field, ViewCast::ToView),
-        ArrowDataType::ListView(field) => cast_list_elements(&vals, field, ViewCast::ToView),
-        ArrowDataType::LargeListView(field) => cast_list_elements(&vals, field, ViewCast::ToView),
+        ArrowDataType::List(field)
+        | ArrowDataType::LargeList(field)
+        | ArrowDataType::ListView(field)
+        | ArrowDataType::LargeListView(field) => cast_list_elements(&vals, field, ViewCast::ToView),
         ArrowDataType::Utf8 | ArrowDataType::LargeUtf8 => {
             Ok(cast(&vals, &ArrowDataType::Utf8View)?)
         }
@@ -733,9 +732,6 @@ pub fn evaluate_predicate(
     batch: &RecordBatch,
     inverted: bool,
 ) -> KernelResult<BooleanArray> {
-    use BinaryPredicateOp::*;
-    use Predicate::*;
-
     // Helper to conditionally invert results of arrow operations if we couldn't push down the NOT.
     let maybe_inverted = |result: Cow<'_, BooleanArray>| match inverted {
         true => not(&result),
@@ -743,7 +739,7 @@ pub fn evaluate_predicate(
     };
 
     match predicate {
-        BooleanExpression(expr) => {
+        Predicate::BooleanExpression(expr) => {
             // Grr -- there's no way to cast an `Arc<dyn Array>` back to its native type, so we
             // can't use `Arc::into_inner` here and must clone instead. At least the inner `Buffer`
             // instances are still cheaply clonable.
@@ -753,8 +749,8 @@ pub fn evaluate_predicate(
                 None => Err(KernelError::generic("expected boolean array")),
             }
         }
-        Not(pred) => evaluate_predicate(pred, batch, !inverted),
-        Unary(UnaryPredicate { op, expr }) => {
+        Predicate::Not(pred) => evaluate_predicate(pred, batch, !inverted),
+        Predicate::Unary(UnaryPredicate { op, expr }) => {
             let arr = evaluate_expression(expr.as_ref(), batch, None)?;
             match (op, inverted) {
                 (UnaryPredicateOp::IsNull, false) => Ok(is_null(&arr)?),
@@ -764,7 +760,7 @@ pub fn evaluate_predicate(
                 }
             }
         }
-        Binary(BinaryPredicate { op, left, right }) => {
+        Predicate::Binary(BinaryPredicate { op, left, right }) => {
             let (left, right) = (left.as_ref(), right.as_ref());
 
             // IN is different from all the others, and also quite complex, so factor it out.
@@ -785,39 +781,38 @@ pub fn evaluate_predicate(
                         return Ok(result);
                     }
 
-                    use ArrowDataType::*;
                     prim_array_cmp! {
                         left, right,
-                        (Int8, Int8Type),
-                        (Int16, Int16Type),
-                        (Int32, Int32Type),
-                        (Int64, Int64Type),
-                        (UInt8, UInt8Type),
-                        (UInt16, UInt16Type),
-                        (UInt32, UInt32Type),
-                        (UInt64, UInt64Type),
-                        (Float16, Float16Type),
-                        (Float32, Float32Type),
-                        (Float64, Float64Type),
-                        (Timestamp(TimeUnit::Second, _), TimestampSecondType),
-                        (Timestamp(TimeUnit::Millisecond, _), TimestampMillisecondType),
-                        (Timestamp(TimeUnit::Microsecond, _), TimestampMicrosecondType),
-                        (Timestamp(TimeUnit::Nanosecond, _), TimestampNanosecondType),
-                        (Date32, Date32Type),
-                        (Date64, Date64Type),
-                        (Time32(TimeUnit::Second), Time32SecondType),
-                        (Time32(TimeUnit::Millisecond), Time32MillisecondType),
-                        (Time64(TimeUnit::Microsecond), Time64MicrosecondType),
-                        (Time64(TimeUnit::Nanosecond), Time64NanosecondType),
-                        (Duration(TimeUnit::Second), DurationSecondType),
-                        (Duration(TimeUnit::Millisecond), DurationMillisecondType),
-                        (Duration(TimeUnit::Microsecond), DurationMicrosecondType),
-                        (Duration(TimeUnit::Nanosecond), DurationNanosecondType),
-                        (Interval(IntervalUnit::DayTime), IntervalDayTimeType),
-                        (Interval(IntervalUnit::YearMonth), IntervalYearMonthType),
-                        (Interval(IntervalUnit::MonthDayNano), IntervalMonthDayNanoType),
-                        (Decimal128(_, _), Decimal128Type),
-                        (Decimal256(_, _), Decimal256Type)
+                        (ArrowDataType::Int8, Int8Type),
+                        (ArrowDataType::Int16, Int16Type),
+                        (ArrowDataType::Int32, Int32Type),
+                        (ArrowDataType::Int64, Int64Type),
+                        (ArrowDataType::UInt8, UInt8Type),
+                        (ArrowDataType::UInt16, UInt16Type),
+                        (ArrowDataType::UInt32, UInt32Type),
+                        (ArrowDataType::UInt64, UInt64Type),
+                        (ArrowDataType::Float16, Float16Type),
+                        (ArrowDataType::Float32, Float32Type),
+                        (ArrowDataType::Float64, Float64Type),
+                        (ArrowDataType::Timestamp(TimeUnit::Second, _), TimestampSecondType),
+                        (ArrowDataType::Timestamp(TimeUnit::Millisecond, _), TimestampMillisecondType),
+                        (ArrowDataType::Timestamp(TimeUnit::Microsecond, _), TimestampMicrosecondType),
+                        (ArrowDataType::Timestamp(TimeUnit::Nanosecond, _), TimestampNanosecondType),
+                        (ArrowDataType::Date32, Date32Type),
+                        (ArrowDataType::Date64, Date64Type),
+                        (ArrowDataType::Time32(TimeUnit::Second), Time32SecondType),
+                        (ArrowDataType::Time32(TimeUnit::Millisecond), Time32MillisecondType),
+                        (ArrowDataType::Time64(TimeUnit::Microsecond), Time64MicrosecondType),
+                        (ArrowDataType::Time64(TimeUnit::Nanosecond), Time64NanosecondType),
+                        (ArrowDataType::Duration(TimeUnit::Second), DurationSecondType),
+                        (ArrowDataType::Duration(TimeUnit::Millisecond), DurationMillisecondType),
+                        (ArrowDataType::Duration(TimeUnit::Microsecond), DurationMicrosecondType),
+                        (ArrowDataType::Duration(TimeUnit::Nanosecond), DurationNanosecondType),
+                        (ArrowDataType::Interval(IntervalUnit::DayTime), IntervalDayTimeType),
+                        (ArrowDataType::Interval(IntervalUnit::YearMonth), IntervalYearMonthType),
+                        (ArrowDataType::Interval(IntervalUnit::MonthDayNano), IntervalMonthDayNanoType),
+                        (ArrowDataType::Decimal128(_, _), Decimal128Type),
+                        (ArrowDataType::Decimal256(_, _), Decimal256Type)
                     }
                 }
                 (Expression::Literal(lit), Expression::Literal(Scalar::Array(ad))) => {
@@ -833,15 +828,15 @@ pub fn evaluate_predicate(
             };
 
             let eval_fn = match (op, inverted) {
-                (LessThan, false) => lt,
-                (LessThan, true) => gt_eq,
-                (GreaterThan, false) => gt,
-                (GreaterThan, true) => lt_eq,
-                (Equal, false) => eq,
-                (Equal, true) => neq,
-                (Distinct, false) => distinct,
-                (Distinct, true) => not_distinct,
-                (In, _) => return Ok(maybe_inverted(Cow::Owned(eval_in()?))?),
+                (BinaryPredicateOp::LessThan, false) => lt,
+                (BinaryPredicateOp::LessThan, true) => gt_eq,
+                (BinaryPredicateOp::GreaterThan, false) => gt,
+                (BinaryPredicateOp::GreaterThan, true) => lt_eq,
+                (BinaryPredicateOp::Equal, false) => eq,
+                (BinaryPredicateOp::Equal, true) => neq,
+                (BinaryPredicateOp::Distinct, false) => distinct,
+                (BinaryPredicateOp::Distinct, true) => not_distinct,
+                (BinaryPredicateOp::In, _) => return Ok(maybe_inverted(Cow::Owned(eval_in()?))?),
             };
 
             let left = evaluate_expression(left, batch, None)?;
@@ -861,7 +856,7 @@ pub fn evaluate_predicate(
             };
             Ok(eval_fn(&left, &right)?)
         }
-        Junction(JunctionPredicate { op, preds }) => {
+        Predicate::Junction(JunctionPredicate { op, preds }) => {
             // Leverage de Morgan's laws (invert the children and swap the operator):
             // NOT(AND(A, B)) = OR(NOT(A), NOT(B))
             // NOT(OR(A, B)) = AND(NOT(A), NOT(B))
@@ -881,7 +876,7 @@ pub fn evaluate_predicate(
                 .reduce(|l, r| Ok(reducer(&l?, &r?)?))
                 .unwrap_or_else(|| Ok(BooleanArray::from(vec![default; batch.num_rows()])))
         }
-        Opaque(OpaquePredicate { op, exprs }) => {
+        Predicate::Opaque(OpaquePredicate { op, exprs }) => {
             match op.any_ref().downcast_ref::<ArrowOpaquePredicateOpAdaptor>() {
                 Some(op) => op.eval_pred(exprs, batch, inverted),
                 None => Err(KernelError::unsupported(format!(
@@ -889,7 +884,7 @@ pub fn evaluate_predicate(
                 ))),
             }
         }
-        Unknown(name) => Err(KernelError::unsupported(format!(
+        Predicate::Unknown(name) => Err(KernelError::unsupported(format!(
             "Unknown predicate: {name:?}"
         ))),
     }
@@ -1154,7 +1149,7 @@ fn coalesce_arrays(
     }
 
     // Collect ArrayData for MutableArrayData
-    let array_data: Vec<ArrayData> = arrays.iter().map(|arr| arr.to_data()).collect();
+    let array_data: Vec<ArrayData> = arrays.iter().map(Array::to_data).collect();
 
     // Build result
     let mut mutable = MutableArrayData::new(array_data.iter().collect(), false, first.len());
@@ -1311,7 +1306,7 @@ fn evaluate_map_to_struct(
         }
     }
 
-    let output_columns: Vec<ArrayRef> = builders.iter_mut().map(|b| b.finish()).collect();
+    let output_columns: Vec<ArrayRef> = builders.iter_mut().map(ArrayBuilder::finish).collect();
     let arrow_fields: Vec<ArrowField> = fields
         .iter()
         .map(|f| ArrowField::try_from_kernel(*f))
@@ -1345,6 +1340,7 @@ fn validate_array_type(array: ArrayRef, expected: Option<&DataType>) -> KernelRe
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use rstest::rstest;
@@ -1744,8 +1740,7 @@ mod tests {
         let patch = ExpressionStructPatchBuilder::new().replace("a", lit(1));
         let expr = Expr::struct_patch(patch).unwrap();
         let result =
-            evaluate_expression(&expr, &batch, Some(&DataType::from(output_schema.clone())))
-                .unwrap();
+            evaluate_expression(&expr, &batch, Some(&DataType::from(output_schema))).unwrap();
         let result = result.as_any().downcast_ref::<StructArray>().unwrap();
         validate_i32_column(result, 0, &[1, 1, 1]);
         validate_i32_column(result, 1, &[10, 20, 30]);
@@ -1965,7 +1960,7 @@ mod tests {
         let arr1 = Arc::new(Int32Array::from(vec![1, 2, 3])); // No nulls
         let arr2 = Arc::new(Int32Array::from(vec![10, 20, 30]));
 
-        let result = coalesce_arrays(&[arr1.clone(), arr2], None).unwrap();
+        let result = coalesce_arrays(&[arr1, arr2], None).unwrap();
         let result_array = result.as_any().downcast_ref::<Int32Array>().unwrap();
 
         // Result should be arr1's values (first non-null for each row)
@@ -3938,7 +3933,7 @@ mod tests {
         let blobs = structs
             .column(1)
             .as_any()
-            .downcast_ref::<crate::arrow::array::BinaryArray>()
+            .downcast_ref::<BinaryArray>()
             .unwrap();
         assert!(!blobs.is_null(0));
         assert_eq!(blobs.value(0), b"");
@@ -3946,7 +3941,7 @@ mod tests {
         let counts = structs
             .column(2)
             .as_any()
-            .downcast_ref::<crate::arrow::array::Int32Array>()
+            .downcast_ref::<Int32Array>()
             .unwrap();
         assert!(counts.is_null(0));
     }
@@ -4556,7 +4551,7 @@ mod tests {
         #[case] expected: Vec<Vec<Vec<i32>>>,
     ) {
         let batch = create_test_batch();
-        let array_ty = DataType::from(crate::schema::ArrayType::new(struct_schema, false));
+        let array_ty = DataType::from(ArrayType::new(struct_schema, false));
         let result = evaluate_expression(&expr, &batch, Some(&array_ty)).unwrap();
         let list = result.as_list::<i32>();
         assert_eq!(list.len(), expected.len());

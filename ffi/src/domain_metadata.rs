@@ -235,7 +235,10 @@ mod tests {
         TEST_ERROR_ALLOCATORS, allocate_str, assert_extern_result_error_with_message,
         build_snapshot, ok_or_panic, recover_string,
     };
-    use crate::{engine_to_handle, free_engine, free_snapshot, kernel_string_slice};
+    use crate::{
+        Handle, SharedExternEngine, SharedSnapshot, engine_to_handle, free_engine, free_snapshot,
+        kernel_string_slice,
+    };
 
     #[tokio::test]
     async fn test_domain_metadata() -> KernelResult<()> {
@@ -461,7 +464,7 @@ mod tests {
     fn join_actions(actions: &[serde_json::Value]) -> String {
         actions
             .iter()
-            .map(|j| j.to_string())
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -472,8 +475,8 @@ mod tests {
     /// Drive `visit_clustering_columns`, collecting every visited column. Returns the count the
     /// FFI symbol reported alongside the visited descriptors.
     unsafe fn collect_clustering_columns(
-        snapshot: &crate::Handle<crate::SharedSnapshot>,
-        engine: &crate::Handle<crate::SharedExternEngine>,
+        snapshot: &Handle<SharedSnapshot>,
+        engine: &Handle<SharedExternEngine>,
     ) -> (Option<usize>, Vec<VisitedColumn>) {
         let collected: Box<Vec<VisitedColumn>> = Box::default();
         let collected_ptr = Box::into_raw(collected);
@@ -520,10 +523,7 @@ mod tests {
         clustering_feature: bool,
         domain_config: Option<&str>,
         follow_up_commits: &[serde_json::Value],
-    ) -> (
-        crate::Handle<crate::SharedExternEngine>,
-        crate::Handle<crate::SharedSnapshot>,
-    ) {
+    ) -> (Handle<SharedExternEngine>, Handle<SharedSnapshot>) {
         let storage = Arc::new(InMemory::new());
         let engine = DefaultEngineBuilder::new(storage.clone()).build();
         let engine = engine_to_handle(Arc::new(engine), TEST_ERROR_ALLOCATORS);
@@ -689,22 +689,19 @@ mod tests {
 
         let (count, columns) = unsafe { collect_clustering_columns(&snapshot, &engine) };
 
-        match expected {
-            Some(want) => {
-                // Non-decimal types report zero precision/scale.
-                let want: Vec<VisitedColumn> = want
-                    .into_iter()
-                    .map(|(logical, physical, tag)| {
-                        (logical.to_string(), physical.to_string(), tag, 0, 0)
-                    })
-                    .collect();
-                assert_eq!(count, Some(want.len()));
-                assert_eq!(columns, want);
-            }
-            None => {
-                assert_eq!(count, None);
-                assert!(columns.is_empty());
-            }
+        if let Some(want) = expected {
+            // Non-decimal types report zero precision/scale.
+            let want: Vec<VisitedColumn> = want
+                .into_iter()
+                .map(|(logical, physical, tag)| {
+                    (logical.to_string(), physical.to_string(), tag, 0, 0)
+                })
+                .collect();
+            assert_eq!(count, Some(want.len()));
+            assert_eq!(columns, want);
+        } else {
+            assert_eq!(count, None);
+            assert!(columns.is_empty());
         }
 
         unsafe { free_snapshot(snapshot) }

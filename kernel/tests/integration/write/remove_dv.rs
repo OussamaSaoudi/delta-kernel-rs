@@ -38,7 +38,7 @@ use delta_kernel::{
 use itertools::Itertools;
 use rstest::rstest;
 use rstest_reuse::{apply, template};
-use serde_json::Deserializer;
+use serde_json::{Deserializer, Value};
 use tempfile::tempdir;
 use test_utils::{
     AddActionRowTracking, assert_result_error_with_message, begin_transaction,
@@ -917,9 +917,9 @@ async fn test_remove_files_adds_expected_entries() -> delta_kernel::Result<()> {
                 dv.get("pathOrInlineDv").and_then(|v| v.as_str()),
                 Some("vBn[lx{q8@P<9BNH/isA")
             );
-            assert_eq!(dv.get("offset").and_then(|v| v.as_i64()), Some(1));
-            assert_eq!(dv.get("sizeInBytes").and_then(|v| v.as_i64()), Some(36));
-            assert_eq!(dv.get("cardinality").and_then(|v| v.as_i64()), Some(2));
+            assert_eq!(dv.get("offset").and_then(Value::as_i64), Some(1));
+            assert_eq!(dv.get("sizeInBytes").and_then(Value::as_i64), Some(36));
+            assert_eq!(dv.get("cardinality").and_then(Value::as_i64), Some(2));
 
             // Row tracking fields should be absent as the feature is was not enabled on writing
             // row_tracking tests cover having these populated.
@@ -976,7 +976,7 @@ async fn remove_on_adaptive_metadata_table_nulls_deletion_timestamp_and_forces_e
     assert_eq!(removes.len(), 1, "expected exactly one remove action");
     let remove = &removes[0];
     assert!(
-        remove.get("deletionTimestamp").is_none_or(|v| v.is_null()),
+        remove.get("deletionTimestamp").is_none_or(Value::is_null),
         "deletionTimestamp must be null under adaptiveMetadata, got {remove}"
     );
     assert_eq!(
@@ -1094,7 +1094,7 @@ async fn test_update_deletion_vectors_adds_expected_entries() -> delta_kernel::R
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?;
 
     // Build scan and collect all scan metadata
-    let scan = snapshot.clone().scan_builder().build()?;
+    let scan = snapshot.scan_builder().build()?;
     let all_scan_metadata: Vec<_> = scan
         .scan_metadata(engine.as_ref())?
         .collect::<KernelResult<Vec<_>>>()?;
@@ -1230,17 +1230,17 @@ async fn test_update_deletion_vectors_adds_expected_entries() -> delta_kernel::R
                 "Old DV path should match original"
             );
             assert_eq!(
-                old_dv.get("offset").and_then(|v| v.as_i64()),
+                old_dv.get("offset").and_then(Value::as_i64),
                 Some(1),
                 "Old DV offset should be 1"
             );
             assert_eq!(
-                old_dv.get("sizeInBytes").and_then(|v| v.as_i64()),
+                old_dv.get("sizeInBytes").and_then(Value::as_i64),
                 Some(36),
                 "Old DV size should be 36"
             );
             assert_eq!(
-                old_dv.get("cardinality").and_then(|v| v.as_i64()),
+                old_dv.get("cardinality").and_then(Value::as_i64),
                 Some(2),
                 "Old DV cardinality should be 2"
             );
@@ -1288,17 +1288,17 @@ async fn test_update_deletion_vectors_adds_expected_entries() -> delta_kernel::R
                 "New DV path should match updated value"
             );
             assert_eq!(
-                new_dv.get("offset").and_then(|v| v.as_i64()),
+                new_dv.get("offset").and_then(Value::as_i64),
                 Some(10),
                 "New DV offset should be 10"
             );
             assert_eq!(
-                new_dv.get("sizeInBytes").and_then(|v| v.as_i64()),
+                new_dv.get("sizeInBytes").and_then(Value::as_i64),
                 Some(40),
                 "New DV size should be 40"
             );
             assert_eq!(
-                new_dv.get("cardinality").and_then(|v| v.as_i64()),
+                new_dv.get("cardinality").and_then(Value::as_i64),
                 Some(3),
                 "New DV cardinality should be 3"
             );
@@ -1725,17 +1725,17 @@ async fn test_update_deletion_vectors_multiple_files(
                     "DV path should match for file {file_path}"
                 );
                 assert_eq!(
-                    add_dv.get("offset").and_then(|v| v.as_i64()),
+                    add_dv.get("offset").and_then(Value::as_i64),
                     Some(idx as i64 * 10),
                     "DV offset should match for file {file_path}"
                 );
                 assert_eq!(
-                    add_dv.get("sizeInBytes").and_then(|v| v.as_i64()),
+                    add_dv.get("sizeInBytes").and_then(Value::as_i64),
                     Some(40 + idx as i64),
                     "DV size should match for file {file_path}"
                 );
                 assert_eq!(
-                    add_dv.get("cardinality").and_then(|v| v.as_i64()),
+                    add_dv.get("cardinality").and_then(Value::as_i64),
                     Some(idx as i64 + 1),
                     "DV cardinality should match for file {file_path}"
                 );
@@ -2138,7 +2138,7 @@ async fn test_remove_files_with_modified_selection_vector() -> delta_kernel::Res
         txn.remove_files(FilteredEngineData::try_new(data, selection_vector)?);
 
         // Second batch: Remove only the last file
-        let scan3 = snapshot.clone().scan_builder().build()?;
+        let scan3 = snapshot.scan_builder().build()?;
         let scan_metadata3 = scan3.scan_metadata(engine.as_ref())?.next().unwrap()?;
         let (data2, mut selection_vector2) = scan_metadata3.scan_files.into_parts();
 

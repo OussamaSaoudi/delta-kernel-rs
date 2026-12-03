@@ -230,7 +230,7 @@ impl<C: UpdateTableClient> UCCommitter<C> {
         .map_err(|panic| {
             let msg = panic
                 .downcast_ref::<&str>()
-                .map(|s| s.to_string())
+                .map(ToString::to_string)
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown panic".to_string());
             DeltaError::generic(format!(
@@ -312,8 +312,7 @@ impl<C: UpdateTableClient + 'static> Committer for UCCommitter<C> {
             let src = catalog_commit.location();
             let dest = catalog_commit.published_location();
             match engine.storage_handler().copy_atomic(src, dest) {
-                Ok(_) => (),
-                Err(DeltaError::FileAlreadyExists(_)) => (),
+                Ok(_) | Err(DeltaError::FileAlreadyExists(_)) => (),
                 Err(e) => return Err(e),
             }
         }

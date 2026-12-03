@@ -74,11 +74,9 @@ async fn test_checkpoint_non_kernel_written_table() {
     snapshot.checkpoint(engine.as_ref(), None).unwrap();
 
     // Read data after checkpoint
-    let snapshot_after = Snapshot::builder_for(url.clone())
-        .build(engine.as_ref())
-        .unwrap();
+    let snapshot_after = Snapshot::builder_for(url).build(engine.as_ref()).unwrap();
     let scan_after = snapshot_after.scan_builder().build().unwrap();
-    let batches_after = test_utils::read_scan(&scan_after, engine.clone()).unwrap();
+    let batches_after = test_utils::read_scan(&scan_after, engine).unwrap();
 
     // Verify data unchanged
     let formatted_before =
@@ -125,13 +123,14 @@ fn setup_clustered_table(
     let table_url = Url::from_directory_path(&table_path).unwrap();
     let engine = create_default_engine_mt_executor(&table_url)?;
 
-    let _ = create_table_txn(table_url.as_str(), schema, "Test/1.0", true)
+    create_table_txn(table_url.as_str(), schema, "Test/1.0", true)
         .with_table_properties([("delta.columnMapping.mode", cm_mode)])
         .with_data_layout(DataLayout::Clustered {
             columns: clustering_cols,
         })
         .build(engine.as_ref(), Box::new(FileSystemCommitter::new()))?
-        .commit(engine.as_ref())?;
+        .commit(engine.as_ref())?
+        .unwrap_committed();
 
     let snapshot = set_table_properties(
         &table_path,
@@ -245,6 +244,8 @@ async fn test_clustered_table_write_has_stats(
 async fn test_clustered_table_write_has_stats_parsed(
     #[case] cm_mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use delta_kernel::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
     let _ = tracing_subscriber::fmt::try_init();
 
     let clustering_cols = vec![column_name!("row_number"), column_name!("address.street")];
@@ -291,7 +292,6 @@ async fn test_clustered_table_write_has_stats_parsed(
     // Read checkpoint parquet directly to verify stats_parsed contains only clustering columns.
     // `ScanBuilder::with_stats(StatsOptions::all())` doesn't support stats_parsed when
     // dataSkippingNumIndexedCols=0. Read directly from the checkpoint parquet file instead.
-    use delta_kernel::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     let delta_log = std::path::Path::new(&setup.table_path).join("_delta_log");
     let ckpt_path = std::fs::read_dir(&delta_log)?
         .filter_map(|e| e.ok())
@@ -614,11 +614,7 @@ fn test_add_file_clustering_provider_on_unclustered_table(
             schema_ref! { nullable CLUSTERING_PROVIDER_NAME: STRING },
             vec![ArrayData::try_new(
                 ArrayType::new(DataType::STRING, true),
-                values.map(|value| {
-                    value
-                        .map(Scalar::from)
-                        .unwrap_or(Scalar::Null(DataType::STRING))
-                }),
+                values.map(|value| value.map_or(Scalar::Null(DataType::STRING), Scalar::from)),
             )?],
         )?;
     }

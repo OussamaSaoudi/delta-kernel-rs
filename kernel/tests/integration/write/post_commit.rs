@@ -140,9 +140,9 @@ async fn test_write_context_builder_rejects_partition_values_on_unpartitioned_ta
     for (table_url, engine, _store, _table_name) in
         setup_test_tables(schema.clone(), &[], None, "test_partition_reject").await?
     {
-        let snapshot = Snapshot::builder_for(table_url.clone()).build(&engine)?;
+        let snapshot = Snapshot::builder_for(table_url).build(&engine)?;
         let txn = begin_transaction_with(
-            snapshot.clone(),
+            snapshot,
             &engine,
             delta_kernel::transaction::UpdateTableOperation::Write,
             "test",

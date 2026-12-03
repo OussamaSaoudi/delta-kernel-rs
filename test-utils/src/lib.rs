@@ -54,6 +54,7 @@ macro_rules! assert_batches_sorted_eq {
 // `rstest` and the `table_builder` factories appear inside the `define_sweeps!`
 // invocation below. Macro bodies are token streams that are only resolved when
 // consumer crates apply the emitted templates, so rustc doesn't see these uses.
+
 #[allow(unused_imports)]
 use rstest::rstest;
 pub use rstest_reuse;
@@ -647,7 +648,7 @@ pub fn replace_array_row(column: &ArrayRef, replacement: ArrayRef, row: usize) -
         replacement,
         column.slice(row + 1, column.len() - row - 1),
     ];
-    let arrays: Vec<&dyn Array> = slices.iter().map(|array| array.as_ref()).collect();
+    let arrays: Vec<&dyn Array> = slices.iter().map(AsRef::as_ref).collect();
     concat(&arrays).expect("replacement value must match the modified column type")
 }
 
@@ -1022,10 +1023,10 @@ async fn create_table_impl(
     });
 
     // Add commitInfo with ICT if ICT is enabled
-    let commit_info = if writer_features.contains(&"inCommitTimestamp") {
+    let commit_info = writer_features.contains(&"inCommitTimestamp").then(|| {
         // When ICT is enabled from version 0, we need to include it in the initial commit
         let timestamp = TEST_ICT_ENABLEMENT_TIMESTAMP;
-        Some(json!({
+        json!({
             "commitInfo": {
                 "timestamp": timestamp,
                 "inCommitTimestamp": timestamp,
@@ -1033,10 +1034,8 @@ async fn create_table_impl(
                 "operationParameters": {},
                 "isBlindAppend": true
             }
-        }))
-    } else {
-        None
-    };
+        })
+    });
 
     let data = if let Some(commit_info) = commit_info {
         [
@@ -1600,7 +1599,7 @@ pub fn resolve_field<'a>(
     schema: &'a delta_kernel::schema::StructType,
     path: &[impl AsRef<str>],
 ) -> KernelResult<&'a delta_kernel::schema::StructField, String> {
-    let path_str: Vec<&str> = path.iter().map(|s| s.as_ref()).collect();
+    let path_str: Vec<&str> = path.iter().map(AsRef::as_ref).collect();
     let display = path_str.join(".");
     let (last, rest) = path.split_last().ok_or_else(|| "empty path".to_string())?;
     let mut current = schema;
@@ -1608,10 +1607,10 @@ pub fn resolve_field<'a>(
         let field = current
             .field(name.as_ref())
             .ok_or_else(|| format!("schema missing field '{display}'"))?;
-        current = match field.data_type() {
-            delta_kernel::schema::DataType::Struct(s) => s,
-            _ => return Err(format!("expected struct at '{display}'")),
+        let delta_kernel::schema::DataType::Struct(inner) = field.data_type() else {
+            return Err(format!("expected struct at '{display}'"));
         };
+        current = inner;
     }
     current
         .field(last.as_ref())
@@ -1632,16 +1631,14 @@ pub fn assert_schema_has_field(schema: &delta_kernel::schema::StructType, path: 
 }
 
 pub fn assert_result_error_with_message<T, E: ToString>(res: KernelResult<T, E>, message: &str) {
-    match res {
-        Ok(_) => panic!("Expected error, but got Ok result"),
-        Err(error) => {
-            let error_str = error.to_string();
-            assert!(
-                error_str.contains(message),
-                "Error message does not contain the expected message.\nExpected message:\t{message}\nActual message:\t\t{error_str}"
-            );
-        }
-    }
+    let Err(error) = res else {
+        panic!("Expected error, but got Ok result");
+    };
+    let error_str = error.to_string();
+    assert!(
+        error_str.contains(message),
+        "Error message does not contain the expected message.\nExpected message:\t{message}\nActual message:\t\t{error_str}"
+    );
 }
 
 /// Collect `row_id` values from scan batches produced with a `MetadataColumnSpec::RowId` schema.
@@ -1807,13 +1804,7 @@ pub async fn write_batch_to_table(
         .write_parquet(&ArrowEngineData::new(data), &write_context)
         .await?;
     txn.add_files(add_meta);
-    match txn.commit(engine)? {
-        delta_kernel::transaction::CommitResult::Committed(c) => Ok(c
-            .post_commit_snapshot()
-            .expect("Failed to get post_commit_snapshot")
-            .clone()),
-        _ => panic!("Write commit should succeed"),
-    }
+    Ok(txn.commit(engine)?.unwrap_post_commit_snapshot())
 }
 
 /// An add info extracted from the log segment.
@@ -2046,14 +2037,13 @@ pub fn read_add_infos(snapshot: &Snapshot, engine: &impl Engine) -> KernelResult
         let actions_batch = batch_result?;
         let engine_data = ArrowEngineData::try_from_engine_data(actions_batch.actions)?;
         let record_batch = engine_data.record_batch();
-        let add_struct = match record_batch.schema().index_of("add").ok().and_then(|idx| {
+        let Some(add_struct) = record_batch.schema().index_of("add").ok().and_then(|idx| {
             record_batch
                 .column(idx)
                 .as_any()
                 .downcast_ref::<StructArray>()
-        }) {
-            Some(s) => s,
-            None => continue,
+        }) else {
+            continue;
         };
         let path_arr = add_struct
             .column_by_name("path")
@@ -2265,9 +2255,8 @@ pub fn remove_all_and_get_remove_actions(
     for sm in all_scan_metadata {
         txn.remove_files(sm.scan_files);
     }
-    let committed = match txn.commit(engine)? {
-        CommitResult::Committed(c) => c,
-        _ => panic!("Transaction should be committed"),
+    let CommitResult::Committed(committed) = txn.commit(engine)? else {
+        panic!("Transaction should be committed");
     };
     Ok(read_actions_from_commit(
         table_url,

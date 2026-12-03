@@ -154,6 +154,7 @@ mod tests {
         #[cfg(feature = "geo-type-in-dev")]
         {
             use crate::schema::{EdgeInterpolationAlgorithm, GeographyType, GeometryType};
+
             let geospatial = [
                 DataType::from(GeometryType::try_new("EPSG:4326").unwrap()),
                 DataType::from(

@@ -56,10 +56,13 @@ pub(crate) fn kernel_flat_parquet_id_to_arrow_metadata(
             };
             match val {
                 MetadataValue::String(s) => Ok((transformed_key, s.clone())),
-                _ => Ok((
-                    transformed_key,
-                    serde_json::to_string(val).map_err(|e| ArrowError::JsonError(e.to_string()))?,
-                )),
+                MetadataValue::Number(_) | MetadataValue::Boolean(_) | MetadataValue::Other(_) => {
+                    Ok((
+                        transformed_key,
+                        serde_json::to_string(val)
+                            .map_err(|e| ArrowError::JsonError(e.to_string()))?,
+                    ))
+                }
             }
         })
         .collect()
@@ -167,7 +170,7 @@ where
 
 /// Converts a kernel [`StructType`] to a `Vec<ArrowField>`.
 fn try_kernel_struct_to_arrow_fields(s: &StructType) -> Result<Vec<ArrowField>, ArrowError> {
-    s.fields().map(|f| f.try_into_arrow()).try_collect()
+    s.fields().map(TryIntoArrow::try_into_arrow).try_collect()
 }
 
 impl TryFromKernel<&StructType> for ArrowSchema {
@@ -533,8 +536,8 @@ fn collect_nested_field_ids_from_arrow(
         ArrowDataType::List(elem)
         | ArrowDataType::ListView(elem)
         | ArrowDataType::LargeList(elem)
-        | ArrowDataType::LargeListView(elem) => vec![(elem.as_ref(), LIST_ARRAY_ROOT)],
-        ArrowDataType::FixedSizeList(elem, _) => vec![(elem.as_ref(), LIST_ARRAY_ROOT)],
+        | ArrowDataType::LargeListView(elem)
+        | ArrowDataType::FixedSizeList(elem, _) => vec![(elem.as_ref(), LIST_ARRAY_ROOT)],
         ArrowDataType::Map(entries, _) => match entries.data_type() {
             ArrowDataType::Struct(fields) if fields.len() == 2 => vec![
                 (fields[0].as_ref(), MAP_KEY_DEFAULT),
@@ -629,27 +632,11 @@ impl TryFromArrow<&ArrowDataType> for DataType {
                 fields.iter().map(|field| field.as_ref().try_into_kernel()),
             )
             .map_err(|e| ArrowError::from_external_error(e.into())),
-            ArrowDataType::List(field) => Ok(ArrayType::new(
-                DataType::try_from_arrow((*field).data_type())?,
-                (*field).is_nullable(),
-            )
-            .into()),
-            ArrowDataType::ListView(field) => Ok(ArrayType::new(
-                DataType::try_from_arrow((*field).data_type())?,
-                (*field).is_nullable(),
-            )
-            .into()),
-            ArrowDataType::LargeList(field) => Ok(ArrayType::new(
-                DataType::try_from_arrow((*field).data_type())?,
-                (*field).is_nullable(),
-            )
-            .into()),
-            ArrowDataType::LargeListView(field) => Ok(ArrayType::new(
-                DataType::try_from_arrow((*field).data_type())?,
-                (*field).is_nullable(),
-            )
-            .into()),
-            ArrowDataType::FixedSizeList(field, _) => Ok(ArrayType::new(
+            ArrowDataType::List(field)
+            | ArrowDataType::ListView(field)
+            | ArrowDataType::LargeList(field)
+            | ArrowDataType::LargeListView(field)
+            | ArrowDataType::FixedSizeList(field, _) => Ok(ArrayType::new(
                 DataType::try_from_arrow((*field).data_type())?,
                 (*field).is_nullable(),
             )
@@ -777,7 +764,7 @@ mod tests {
         }
         "#;
 
-        let field: crate::schema::StructField = serde_json::from_str(json).unwrap();
+        let field: StructField = serde_json::from_str(json).unwrap();
         assert_eq!(field.data_type, DataType::Primitive(PrimitiveType::Void));
 
         let arrow_type = ArrowDataType::try_from_kernel(&field.data_type)?;
@@ -831,7 +818,7 @@ mod tests {
         }
         "#;
 
-        let field: crate::schema::StructField = serde_json::from_str(json).unwrap();
+        let field: StructField = serde_json::from_str(json).unwrap();
         assert_eq!(field.data_type, DataType::Primitive(PrimitiveType::Void));
         assert!(!field.is_nullable());
 

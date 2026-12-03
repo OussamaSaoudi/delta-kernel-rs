@@ -1,6 +1,5 @@
 //! Conversions from the kernel plan IR into the prost-generated proto wire types.
 
-use super::plan::agg as proto_agg;
 #[cfg(feature = "geo-type-in-dev")]
 use super::schema::EdgeInterpolationAlgorithm as EdgeAlgo;
 use super::schema::SimplePrimitiveType as Simple;
@@ -54,9 +53,11 @@ where
 
 impl From<&Operation> for proto_op::Operation {
     fn from(op: &Operation) -> Self {
+        use proto_op::operation::Op as OperationOp;
+
         let op = match op {
-            Operation::IoOperation(io) => proto_op::operation::Op::Io(io.into()),
-            Operation::QueryPlan(plan) => proto_op::operation::Op::QueryPlan(plan.into()),
+            Operation::IoOperation(io) => OperationOp::Io(io.into()),
+            Operation::QueryPlan(plan) => OperationOp::QueryPlan(plan.into()),
         };
         proto_op::Operation { op: Some(op) }
     }
@@ -65,6 +66,7 @@ impl From<&Operation> for proto_op::Operation {
 impl From<&IoOperation> for proto_op::IoOperation {
     fn from(io: &IoOperation) -> Self {
         use proto_op::io_operation::Op;
+
         let op = match io {
             IoOperation::FileListing { url, end } => Op::FileListing(proto_op::FileListing {
                 url: url.to_string(),
@@ -145,6 +147,7 @@ impl From<&PlanNode> for proto_plan::PlanNode {
 impl From<&Operator> for proto_plan::Operator {
     fn from(op: &Operator) -> Self {
         use proto_plan::operator::Op;
+
         let op = match op {
             Operator::ScanParquet(n) => Op::ScanParquet(n.into()),
             Operator::ScanJson(n) => Op::ScanJson(n.into()),
@@ -293,39 +296,35 @@ impl From<&Aggregate> for proto_plan::AggregateNode {
 
 impl From<&Agg> for proto_plan::Agg {
     fn from(agg: &Agg) -> Self {
+        use proto_plan::agg::Func as AggFunc;
+
         let func = match agg {
-            Agg::Min(value) => proto_agg::Func::Min(proto_plan::MinAgg {
+            Agg::Min(value) => AggFunc::Min(proto_plan::MinAgg {
                 value: Some(value.into()),
             }),
-            Agg::Max(value) => proto_agg::Func::Max(proto_plan::MaxAgg {
+            Agg::Max(value) => AggFunc::Max(proto_plan::MaxAgg {
                 value: Some(value.into()),
             }),
-            Agg::Sum(value) => proto_agg::Func::Sum(proto_plan::SumAgg {
+            Agg::Sum(value) => AggFunc::Sum(proto_plan::SumAgg {
                 value: Some(value.into()),
             }),
-            Agg::Count(value) => proto_agg::Func::Count(proto_plan::CountAgg {
+            Agg::Count(value) => AggFunc::Count(proto_plan::CountAgg {
                 value: Some(value.into()),
             }),
-            Agg::CountStar => proto_agg::Func::CountStar(proto_plan::CountStarAgg {}),
-            Agg::FirstNonNull(value) => {
-                proto_agg::Func::FirstNonNull(proto_plan::FirstNonNullAgg {
-                    value: Some(value.into()),
-                })
-            }
-            Agg::MinNonNullBy(operands) => {
-                proto_agg::Func::MinNonNullBy(proto_plan::MinNonNullByAgg {
-                    value: Some((&operands.value).into()),
-                    null_sentinel: Some((&operands.null_sentinel).into()),
-                    key: Some((&operands.key).into()),
-                })
-            }
-            Agg::MaxNonNullBy(operands) => {
-                proto_agg::Func::MaxNonNullBy(proto_plan::MaxNonNullByAgg {
-                    value: Some((&operands.value).into()),
-                    null_sentinel: Some((&operands.null_sentinel).into()),
-                    key: Some((&operands.key).into()),
-                })
-            }
+            Agg::CountStar => AggFunc::CountStar(proto_plan::CountStarAgg {}),
+            Agg::FirstNonNull(value) => AggFunc::FirstNonNull(proto_plan::FirstNonNullAgg {
+                value: Some(value.into()),
+            }),
+            Agg::MinNonNullBy(operands) => AggFunc::MinNonNullBy(proto_plan::MinNonNullByAgg {
+                value: Some((&operands.value).into()),
+                null_sentinel: Some((&operands.null_sentinel).into()),
+                key: Some((&operands.key).into()),
+            }),
+            Agg::MaxNonNullBy(operands) => AggFunc::MaxNonNullBy(proto_plan::MaxNonNullByAgg {
+                value: Some((&operands.value).into()),
+                null_sentinel: Some((&operands.null_sentinel).into()),
+                key: Some((&operands.key).into()),
+            }),
         };
         proto_plan::Agg { func: Some(func) }
     }
@@ -365,6 +364,7 @@ impl From<FileType> for proto_plan::FileType {
 impl From<&Expression> for proto_expr::Expression {
     fn from(expr: &Expression) -> Self {
         use proto_expr::expression::Kind;
+
         let kind = match expr {
             Expression::Literal(scalar) => Kind::Literal(scalar.into()),
             Expression::Column(column) => Kind::Column(column.into()),
@@ -410,6 +410,7 @@ impl From<&Expression> for proto_expr::Expression {
 impl From<&Predicate> for proto_expr::Predicate {
     fn from(pred: &Predicate) -> Self {
         use proto_expr::predicate::Kind;
+
         let kind = match pred {
             Predicate::BooleanExpression(expr) => Kind::BooleanExpression(Box::new(expr.into())),
             Predicate::Not(inner) => Kind::Not(Box::new(inner.as_ref().into())),
@@ -631,6 +632,7 @@ impl From<JunctionPredicateOp> for proto_expr::JunctionPredicateOp {
 impl From<&Scalar> for proto_expr::Scalar {
     fn from(scalar: &Scalar) -> Self {
         use proto_expr::scalar::Value;
+
         let value = match scalar {
             Scalar::Integer(v) => Value::Integer(*v),
             Scalar::Long(v) => Value::Long(*v),
@@ -1110,14 +1112,22 @@ impl TryFrom<proto_schema::MetadataValue> for MetadataValue {
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use bytes::Bytes;
     use rstest::rstest;
     use url::Url;
 
+    use super::DataTypeKind;
     #[cfg(feature = "geo-type-in-dev")]
     use super::EdgeAlgo;
+    use super::proto_expr::expression::Kind as ExprKind;
+    use super::proto_expr::predicate::Kind as PredKind;
+    use super::proto_expr::scalar::Value as ScalarValue;
+    use super::proto_op::io_operation::Op as IoOp;
+    use super::proto_op::operation::Op as OperationOp;
+    use super::proto_plan::operator::Op as PlanOp;
     use crate::actions::deletion_vector::DeletionVectorDescriptor;
     use crate::expressions::{
         ArrayData, BinaryExpressionOp, BinaryPredicateOp, ColumnName, DecimalData, Expression,
@@ -1219,26 +1229,26 @@ mod tests {
         prost::Message::decode(bytes.as_slice()).expect("decode succeeds")
     }
 
-    fn io_op(op: &Operation) -> proto_op::io_operation::Op {
-        let Some(proto_op::operation::Op::Io(io)) = decode(op).op else {
+    fn io_op(op: &Operation) -> IoOp {
+        let Some(OperationOp::Io(io)) = decode(op).op else {
             panic!("expected an IoOperation");
         };
         io.op.expect("io op present")
     }
 
-    fn expr_kind_of(expr: Expression) -> proto_expr::expression::Kind {
+    fn expr_kind_of(expr: Expression) -> ExprKind {
         proto_expr::Expression::from(&expr)
             .kind
             .expect("expression kind present")
     }
 
-    fn pred_kind_of(pred: Predicate) -> proto_expr::predicate::Kind {
+    fn pred_kind_of(pred: Predicate) -> PredKind {
         proto_expr::Predicate::from(&pred)
             .kind
             .expect("predicate kind present")
     }
 
-    fn scalar_value_of(scalar: Scalar) -> proto_expr::scalar::Value {
+    fn scalar_value_of(scalar: Scalar) -> ScalarValue {
         proto_expr::Scalar::from(&scalar)
             .value
             .expect("scalar value present")
@@ -1254,6 +1264,7 @@ mod tests {
     #[case(Operation::QueryPlan(Plan { schema: sample_schema(), nodes: vec![] }), "query_plan")]
     fn from_operation(#[case] op: Operation, #[case] expected: &str) {
         use proto_op::operation::Op;
+
         let kind = match decode(&op).op.unwrap() {
             Op::Io(_) => "io",
             Op::QueryPlan(_) => "query_plan",
@@ -1269,7 +1280,7 @@ mod tests {
             Url::parse(url).unwrap(),
             Some(Url::parse(end).unwrap()),
         ));
-        let proto_op::io_operation::Op::FileListing(file_listing) = io_op(&op) else {
+        let IoOp::FileListing(file_listing) = io_op(&op) else {
             panic!("expected FileListing");
         };
         assert_eq!(file_listing.url, url);
@@ -1283,7 +1294,7 @@ mod tests {
             (Url::parse("memory:///b").unwrap(), None),
         ];
         let op = Operation::IoOperation(IoOperation::read_bytes(files));
-        let proto_op::io_operation::Op::ReadBytes(read_bytes) = io_op(&op) else {
+        let IoOp::ReadBytes(read_bytes) = io_op(&op) else {
             panic!("expected ReadBytes");
         };
         assert_eq!(read_bytes.files.len(), 2);
@@ -1297,7 +1308,7 @@ mod tests {
             Bytes::from_static(b"hello"),
             true,
         ));
-        let proto_op::io_operation::Op::WriteBytes(write_bytes) = io_op(&op) else {
+        let IoOp::WriteBytes(write_bytes) = io_op(&op) else {
             panic!("expected WriteBytes");
         };
         assert_eq!(write_bytes.url, "memory:///out");
@@ -1310,7 +1321,7 @@ mod tests {
         let op = Operation::IoOperation(IoOperation::head_file(
             Url::parse("memory:///head").unwrap(),
         ));
-        let proto_op::io_operation::Op::HeadFile(head_file) = io_op(&op) else {
+        let IoOp::HeadFile(head_file) = io_op(&op) else {
             panic!("expected HeadFile");
         };
         assert_eq!(head_file.url, "memory:///head");
@@ -1322,7 +1333,7 @@ mod tests {
             Url::parse("memory:///src").unwrap(),
             Url::parse("memory:///dst").unwrap(),
         ));
-        let proto_op::io_operation::Op::AtomicCopy(atomic_copy) = io_op(&op) else {
+        let IoOp::AtomicCopy(atomic_copy) = io_op(&op) else {
             panic!("expected AtomicCopy");
         };
         assert_eq!(atomic_copy.source, "memory:///src");
@@ -1332,7 +1343,7 @@ mod tests {
     #[test]
     fn from_io_operation_parquet_footer() {
         let op = Operation::IoOperation(IoOperation::parquet_footer(sample_file_meta()));
-        let proto_op::io_operation::Op::ParquetFooter(parquet_footer) = io_op(&op) else {
+        let IoOp::ParquetFooter(parquet_footer) = io_op(&op) else {
             panic!("expected ParquetFooter");
         };
         let file = parquet_footer.file.expect("file meta present");
@@ -1379,7 +1390,7 @@ mod tests {
                     op: Operator::ScanParquet(ScanParquet {
                         files: vec![ScanFile::new(sample_file_meta())],
                         file_constant_columns: vec![],
-                        schema: schema.clone(),
+                        schema: schema,
                     }),
                     inputs: vec![],
                 },
@@ -1392,8 +1403,7 @@ mod tests {
             ],
         };
 
-        let Some(proto_op::operation::Op::QueryPlan(plan)) = decode(&Operation::QueryPlan(plan)).op
-        else {
+        let Some(OperationOp::QueryPlan(plan)) = decode(&Operation::QueryPlan(plan)).op else {
             panic!("expected a QueryPlan");
         };
         assert_eq!(plan.nodes.len(), 2);
@@ -1401,8 +1411,7 @@ mod tests {
         // Source node: ScanParquet at index 0, no inputs.
         let source = &plan.nodes[0];
         assert!(source.inputs.is_empty());
-        let Some(proto_plan::operator::Op::ScanParquet(scan)) = &source.op.as_ref().unwrap().op
-        else {
+        let Some(PlanOp::ScanParquet(scan)) = &source.op.as_ref().unwrap().op else {
             panic!("expected ScanParquet");
         };
         assert_eq!(scan.files.len(), 1);
@@ -1412,18 +1421,17 @@ mod tests {
         let filter_node = &plan.nodes[1];
         assert_eq!(filter_node.inputs.len(), 1);
         assert_eq!(filter_node.inputs[0], 0);
-        let Some(proto_plan::operator::Op::Filter(filter)) = &filter_node.op.as_ref().unwrap().op
-        else {
+        let Some(PlanOp::Filter(filter)) = &filter_node.op.as_ref().unwrap().op else {
             panic!("expected Filter");
         };
         let predicate = filter.predicate.as_ref().unwrap();
-        let Some(proto_expr::predicate::Kind::Binary(binary)) = &predicate.kind else {
+        let Some(PredKind::Binary(binary)) = &predicate.kind else {
             panic!("expected a binary predicate");
         };
         assert_eq!(binary.op, proto_expr::BinaryPredicateOp::GreaterThan as i32);
         assert!(matches!(
             binary.left.as_ref().unwrap().kind,
-            Some(proto_expr::expression::Kind::Column(_))
+            Some(ExprKind::Column(_))
         ));
     }
 
@@ -1500,6 +1508,7 @@ mod tests {
     )), "write_parquet")]
     fn from_operator(#[case] op: Operator, #[case] expected: &str) {
         use proto_plan::operator::Op;
+
         let kind = match proto_plan::Operator::from(&op).op.unwrap() {
             Op::ScanParquet(_) => "scan_parquet",
             Op::ScanJson(_) => "scan_json",
@@ -1796,6 +1805,7 @@ mod tests {
     #[case(Agg::max_non_null_by(column_name!("a"), column_name!("s"), column_name!("k")), "max_non_null_by")]
     fn from_agg(#[case] agg: Agg, #[case] expected: &str) {
         use proto_plan::agg::Func;
+
         let proto = proto_plan::Agg::from(&agg);
         let kind = match proto.func.unwrap() {
             Func::Min(_) => "min",
@@ -1868,6 +1878,7 @@ mod tests {
     #[case(Expression::case_when([(Predicate::TRUE, lit(1))], lit(2)), "case_when")]
     fn from_expression(#[case] expr: Expression, #[case] expected: &str) {
         use proto_expr::expression::Kind;
+
         let kind = match proto_expr::Expression::from(&expr).kind.unwrap() {
             Kind::Literal(_) => "literal",
             Kind::Column(_) => "column",
@@ -1896,6 +1907,7 @@ mod tests {
     #[case(Predicate::Unknown("x".to_string()), "unknown")]
     fn from_predicate(#[case] pred: Predicate, #[case] expected: &str) {
         use proto_expr::predicate::Kind;
+
         let kind = match proto_expr::Predicate::from(&pred).kind.unwrap() {
             Kind::BooleanExpression(_) => "boolean_expression",
             Kind::Not(_) => "not",
@@ -1916,17 +1928,17 @@ mod tests {
 
     #[test]
     fn from_struct_expression() {
-        let proto_expr::expression::Kind::StructExpr(plain) =
-            expr_kind_of(Expression::struct_from([lit(1), lit(2)]))
+        let ExprKind::StructExpr(plain) = expr_kind_of(Expression::struct_from([lit(1), lit(2)]))
         else {
             panic!("expected a struct expression");
         };
         assert_eq!(plain.exprs.len(), 2);
         assert!(plain.nullability_predicate.is_none());
 
-        let proto_expr::expression::Kind::StructExpr(guarded) = expr_kind_of(
-            Expression::struct_with_nullability_from([lit(1)], lit(true)),
-        ) else {
+        let ExprKind::StructExpr(guarded) = expr_kind_of(Expression::struct_with_nullability_from(
+            [lit(1)],
+            lit(true),
+        )) else {
             panic!("expected a struct expression");
         };
         assert_eq!(guarded.exprs.len(), 1);
@@ -1938,9 +1950,7 @@ mod tests {
         let op = UnaryExpressionOp::ToJson {
             full_precision_timestamps,
         };
-        let proto_expr::expression::Kind::Unary(unary) =
-            expr_kind_of(Expression::unary(op, lit(1)))
-        else {
+        let ExprKind::Unary(unary) = expr_kind_of(Expression::unary(op, lit(1))) else {
             panic!("expected a unary expression");
         };
         assert_eq!(unary.op, proto_expr::UnaryExpressionOp::ToJson as i32);
@@ -1953,7 +1963,7 @@ mod tests {
 
     #[test]
     fn from_binary_expression() {
-        let proto_expr::expression::Kind::Binary(binary) =
+        let ExprKind::Binary(binary) =
             expr_kind_of(Expression::binary(BinaryExpressionOp::Plus, lit(1), lit(2)))
         else {
             panic!("expected a binary expression");
@@ -1965,9 +1975,7 @@ mod tests {
 
     #[test]
     fn from_variadic_expression() {
-        let proto_expr::expression::Kind::Variadic(variadic) =
-            expr_kind_of(expr!(coalesce(1, 2, 3)))
-        else {
+        let ExprKind::Variadic(variadic) = expr_kind_of(expr!(coalesce(1, 2, 3))) else {
             panic!("expected a variadic expression");
         };
         assert_eq!(
@@ -1979,7 +1987,7 @@ mod tests {
 
     #[test]
     fn from_opaque_expression() {
-        let proto_expr::expression::Kind::Opaque(opaque) =
+        let ExprKind::Opaque(opaque) =
             expr_kind_of(Expression::opaque(TestOpaqueExprOp, [lit(1), lit(2)]))
         else {
             panic!("expected an opaque expression");
@@ -1990,7 +1998,7 @@ mod tests {
 
     #[test]
     fn from_parse_json_expression() {
-        let proto_expr::expression::Kind::ParseJson(parse_json) =
+        let ExprKind::ParseJson(parse_json) =
             expr_kind_of(Expression::parse_json(lit("{}"), sample_schema()))
         else {
             panic!("expected a parse_json expression");
@@ -2001,20 +2009,19 @@ mod tests {
 
     #[test]
     fn from_map_to_struct_expression() {
-        let proto_expr::expression::Kind::MapToStruct(map_to_struct) = expr_kind_of(
-            Expression::map_to_struct(col!("m"), MapToStructOptions::default()),
-        ) else {
+        let ExprKind::MapToStruct(map_to_struct) = expr_kind_of(Expression::map_to_struct(
+            col!("m"),
+            MapToStructOptions::default(),
+        )) else {
             panic!("expected a map_to_struct expression");
         };
         assert!(map_to_struct.map_expr.is_some());
         assert_eq!(map_to_struct.options, None);
 
-        let proto_expr::expression::Kind::MapToStruct(map_to_struct) =
-            expr_kind_of(Expression::map_to_struct(
-                col!("m"),
-                MapToStructOptions::default().with_timestamp_timezone("America/Los_Angeles"),
-            ))
-        else {
+        let ExprKind::MapToStruct(map_to_struct) = expr_kind_of(Expression::map_to_struct(
+            col!("m"),
+            MapToStructOptions::default().with_timestamp_timezone("America/Los_Angeles"),
+        )) else {
             panic!("expected a map_to_struct expression");
         };
         assert_eq!(
@@ -2028,9 +2035,7 @@ mod tests {
 
     #[test]
     fn from_unary_predicate() {
-        let proto_expr::predicate::Kind::Unary(unary) =
-            pred_kind_of(Predicate::from_expr(expr!(is_null(1))))
-        else {
+        let PredKind::Unary(unary) = pred_kind_of(Predicate::from_expr(expr!(is_null(1)))) else {
             panic!("expected a unary predicate");
         };
         assert_eq!(unary.op, proto_expr::UnaryPredicateOp::IsNull as i32);
@@ -2039,9 +2044,7 @@ mod tests {
 
     #[test]
     fn from_binary_predicate() {
-        let proto_expr::predicate::Kind::Binary(binary) =
-            pred_kind_of(Predicate::from_expr(expr!(1 > 2)))
-        else {
+        let PredKind::Binary(binary) = pred_kind_of(Predicate::from_expr(expr!(1 > 2))) else {
             panic!("expected a binary predicate");
         };
         assert_eq!(binary.op, proto_expr::BinaryPredicateOp::GreaterThan as i32);
@@ -2051,7 +2054,7 @@ mod tests {
 
     #[test]
     fn from_junction_predicate() {
-        let proto_expr::predicate::Kind::Junction(junction) =
+        let PredKind::Junction(junction) =
             pred_kind_of(Predicate::from_expr(expr!(and(true, false))))
         else {
             panic!("expected a junction predicate");
@@ -2062,7 +2065,7 @@ mod tests {
 
     #[test]
     fn from_opaque_predicate() {
-        let proto_expr::predicate::Kind::Opaque(opaque) =
+        let PredKind::Opaque(opaque) =
             pred_kind_of(Predicate::opaque(TestOpaquePredOp, [lit(1), lit(2)]))
         else {
             panic!("expected an opaque predicate");
@@ -2242,6 +2245,7 @@ mod tests {
     )]
     fn from_scalar(#[case] value: Scalar, #[case] expected: &str) {
         use proto_expr::scalar::Value;
+
         let kind = match proto_expr::Scalar::from(&value).value.unwrap() {
             Value::Integer(_) => "integer",
             Value::Long(_) => "long",
@@ -2269,39 +2273,39 @@ mod tests {
     #[rstest]
     #[case(
         Scalar::interval_year_month(30, IntervalYearToMonthType::IntervalYearToMonth).unwrap(),
-        proto_expr::scalar::Value::IntervalYearMonth(30)
+        ScalarValue::IntervalYearMonth(30)
     )]
     #[case(
         Scalar::interval_year_month(24, IntervalYearToMonthType::IntervalYear).unwrap(),
-        proto_expr::scalar::Value::IntervalYearMonth(24)
+        ScalarValue::IntervalYearMonth(24)
     )]
     #[case(
         Scalar::interval_year_month(30, IntervalYearToMonthType::IntervalMonth).unwrap(),
-        proto_expr::scalar::Value::IntervalYearMonth(30)
+        ScalarValue::IntervalYearMonth(30)
     )]
     #[case(
         Scalar::interval_year_month(i32::MIN, IntervalYearToMonthType::IntervalYearToMonth).unwrap(),
-        proto_expr::scalar::Value::IntervalYearMonth(i32::MIN)
+        ScalarValue::IntervalYearMonth(i32::MIN)
     )]
     #[case(
         Scalar::interval_day_time(-5, IntervalDayToSecondType::IntervalDayToSecond).unwrap(),
-        proto_expr::scalar::Value::IntervalDayTime(-5)
+        ScalarValue::IntervalDayTime(-5)
     )]
     #[case(
         Scalar::interval_day_time(i64::MAX, IntervalDayToSecondType::IntervalDayToSecond).unwrap(),
-        proto_expr::scalar::Value::IntervalDayTime(i64::MAX)
+        ScalarValue::IntervalDayTime(i64::MAX)
     )]
     #[case(
         Scalar::interval_day_time(86_400_000_000, IntervalDayToSecondType::IntervalDay).unwrap(),
-        proto_expr::scalar::Value::IntervalDayTime(86_400_000_000)
+        ScalarValue::IntervalDayTime(86_400_000_000)
     )]
     #[case(
         Scalar::interval_day_time(93_600_000_000, IntervalDayToSecondType::IntervalDayToHour).unwrap(),
-        proto_expr::scalar::Value::IntervalDayTime(93_600_000_000)
+        ScalarValue::IntervalDayTime(93_600_000_000)
     )]
     fn from_interval_scalar_preserves_payload(
         #[case] scalar: Scalar,
-        #[case] expected: proto_expr::scalar::Value,
+        #[case] expected: ScalarValue,
     ) {
         assert_eq!(scalar_value_of(scalar), expected);
     }
@@ -2312,7 +2316,7 @@ mod tests {
     #[case(IntervalYearToMonthType::IntervalYearToMonth)]
     fn from_interval_year_month_null_encodes_generic_type(#[case] dtype: IntervalYearToMonthType) {
         let scalar = Scalar::Null(DataType::interval_year_month(dtype));
-        let proto_expr::scalar::Value::Null(data_type) = scalar_value_of(scalar) else {
+        let ScalarValue::Null(data_type) = scalar_value_of(scalar) else {
             panic!("expected a null scalar");
         };
 
@@ -2333,7 +2337,7 @@ mod tests {
     #[case(IntervalDayToSecondType::IntervalMinuteToSecond)]
     fn from_interval_day_time_null_encodes_generic_type(#[case] dtype: IntervalDayToSecondType) {
         let scalar = Scalar::Null(DataType::interval_day_time(dtype));
-        let proto_expr::scalar::Value::Null(data_type) = scalar_value_of(scalar) else {
+        let ScalarValue::Null(data_type) = scalar_value_of(scalar) else {
             panic!("expected a null scalar");
         };
         assert_eq!(
@@ -2345,8 +2349,7 @@ mod tests {
     #[test]
     fn from_decimal_data() {
         let decimal = DecimalData::try_new(1234i128, DecimalType::try_new(10, 2).unwrap()).unwrap();
-        let proto_expr::scalar::Value::Decimal(decimal) = scalar_value_of(Scalar::Decimal(decimal))
-        else {
+        let ScalarValue::Decimal(decimal) = scalar_value_of(Scalar::Decimal(decimal)) else {
             panic!("expected a decimal scalar");
         };
         assert_eq!(decimal.bits, 1234i128.to_be_bytes().to_vec());
@@ -2361,9 +2364,7 @@ mod tests {
             vec![Scalar::Integer(1)],
         )
         .unwrap();
-        let proto_expr::scalar::Value::Struct(struct_data) =
-            scalar_value_of(Scalar::Struct(struct_data))
-        else {
+        let ScalarValue::Struct(struct_data) = scalar_value_of(Scalar::Struct(struct_data)) else {
             panic!("expected a struct scalar");
         };
         assert_eq!(struct_data.fields.len(), 1);
@@ -2375,9 +2376,7 @@ mod tests {
     fn from_array_data() {
         let array_data =
             ArrayData::try_new(ArrayType::new(DataType::INTEGER, false), [1, 2, 3]).unwrap();
-        let proto_expr::scalar::Value::Array(array_data) =
-            scalar_value_of(Scalar::Array(array_data))
-        else {
+        let ScalarValue::Array(array_data) = scalar_value_of(Scalar::Array(array_data)) else {
             panic!("expected an array scalar");
         };
         assert!(array_data.array_type.is_some());
@@ -2391,8 +2390,7 @@ mod tests {
             [("k", 1)],
         )
         .unwrap();
-        let proto_expr::scalar::Value::Map(map_data) = scalar_value_of(Scalar::Map(map_data))
-        else {
+        let ScalarValue::Map(map_data) = scalar_value_of(Scalar::Map(map_data)) else {
             panic!("expected a map scalar");
         };
         assert!(map_data.map_type.is_some());
@@ -2418,7 +2416,7 @@ mod tests {
     #[test]
     fn reject_user_defined_proto_without_physical_type() {
         let proto = proto_schema::DataType {
-            kind: Some(proto_schema::data_type::Kind::UserDefined(Box::new(
+            kind: Some(DataTypeKind::UserDefined(Box::new(
                 proto_schema::UserDefinedType {
                     sql_type: None,
                     annotation: Default::default(),
@@ -2460,9 +2458,7 @@ mod tests {
             },
         };
         let proto = proto_schema::DataType {
-            kind: Some(proto_schema::data_type::Kind::UserDefined(Box::new(
-                invalid,
-            ))),
+            kind: Some(DataTypeKind::UserDefined(Box::new(invalid))),
         };
         let error = DataType::try_from(proto).unwrap_err();
         assert!(error.to_string().contains(if reserved_key {
@@ -2481,6 +2477,7 @@ mod tests {
     #[case(DataType::file_type(), "file")]
     fn from_data_type(#[case] value: DataType, #[case] expected: &str) {
         use proto_schema::data_type::Kind;
+
         let kind = match proto_schema::DataType::from(&value).kind.unwrap() {
             Kind::Primitive(_) => "primitive",
             Kind::Array(_) => "array",
@@ -2794,6 +2791,7 @@ mod tests {
     #[test]
     fn file_round_trips() {
         use crate::schema::StructField;
+
         let schema = StructType::new_unchecked([
             StructField::nullable("f", DataType::file_type()),
             StructField::nullable("arr", ArrayType::new(DataType::file_type(), true)),
@@ -2810,9 +2808,9 @@ mod tests {
         kind: Option<proto_schema::primitive_type::Kind>,
     ) -> proto_schema::DataType {
         proto_schema::DataType {
-            kind: Some(proto_schema::data_type::Kind::Primitive(
-                proto_schema::PrimitiveType { kind },
-            )),
+            kind: Some(DataTypeKind::Primitive(proto_schema::PrimitiveType {
+                kind,
+            })),
         }
     }
 
@@ -2838,20 +2836,20 @@ mod tests {
     #[case::decimal_scale_exceeds_precision(decimal_data_type(5, 6))]
     #[case::decimal_precision_out_of_u8_range(decimal_data_type(256, 0))]
     #[case::array_missing_element_type(proto_schema::DataType {
-        kind: Some(proto_schema::data_type::Kind::Array(Box::new(proto_schema::ArrayType {
+        kind: Some(DataTypeKind::Array(Box::new(proto_schema::ArrayType {
             element_type: None,
             contains_null: true,
         }))),
     })]
     #[case::map_missing_key_type(proto_schema::DataType {
-        kind: Some(proto_schema::data_type::Kind::Map(Box::new(proto_schema::MapType {
+        kind: Some(DataTypeKind::Map(Box::new(proto_schema::MapType {
             key_type: None,
             value_type: Some(Box::new(proto_schema::DataType::from(&DataType::STRING))),
             value_contains_null: true,
         }))),
     })]
     #[case::map_missing_value_type(proto_schema::DataType {
-        kind: Some(proto_schema::data_type::Kind::Map(Box::new(proto_schema::MapType {
+        kind: Some(DataTypeKind::Map(Box::new(proto_schema::MapType {
             key_type: Some(Box::new(proto_schema::DataType::from(&DataType::STRING))),
             value_type: None,
             value_contains_null: true,

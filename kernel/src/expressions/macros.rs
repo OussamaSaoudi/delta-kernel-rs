@@ -791,20 +791,17 @@ mod tests {
             // Reference the aliases to avoid dead-code warnings.
             let _caller_types: (Vec, Expression, Predicate) = ((), (), ());
             assert_eq!(
-                crate::expressions::expr!(coalesce(lit(false), null(BOOLEAN))),
-                crate::expressions::Expression::coalesce([
-                    crate::expressions::lit(false),
+                kernel_expr!(coalesce(lit(false), null(BOOLEAN))),
+                KernelExpression::coalesce([
+                    lit(false),
                     crate::expressions::null_lit(crate::schema::DataType::BOOLEAN),
                 ]),
             );
             assert_eq!(
-                crate::expressions::expr!(coalesce(path("a.b"), 0_i64) < 1_i64),
-                crate::expressions::Expression::from_pred(
-                    crate::expressions::Expression::coalesce([
-                        crate::expressions::Expression::column(["a.b"]),
-                        crate::expressions::lit(0_i64),
-                    ])
-                    .lt(crate::expressions::lit(1_i64)),
+                kernel_expr!(coalesce(path("a.b"), 0_i64) < 1_i64),
+                KernelExpression::from_pred(
+                    KernelExpression::coalesce([KernelExpression::column(["a.b"]), lit(0_i64),])
+                        .lt(lit(1_i64)),
                 ),
             );
         }

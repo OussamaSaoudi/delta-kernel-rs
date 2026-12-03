@@ -297,7 +297,7 @@ impl CommitMetadata {
         writer_features: Vec<&str>,
         configuration: HashMap<String, String>,
     ) -> KernelResult<Self> {
-        let log_root = crate::path::LogRoot::new(table_root)?;
+        let log_root = LogRoot::new(table_root)?;
         let protocol = Protocol::try_new_modern(reader_features, writer_features)?;
         let schema = schema_ref! {};
         let metadata = Metadata::try_new(None, None, schema, vec![], 0, configuration)?;
@@ -362,6 +362,7 @@ pub enum CommitResponse {
 
 #[cfg(test)]
 mod tests {
+
     use url::Url;
 
     use super::*;

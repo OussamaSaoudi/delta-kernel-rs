@@ -138,6 +138,7 @@ pub(crate) fn commit_arm(
 
 #[cfg(test)]
 mod tests {
+
     use std::sync::Arc;
 
     use ::test_utils::assert_batches_sorted_eq;

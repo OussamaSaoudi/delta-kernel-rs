@@ -289,25 +289,16 @@ fn check_cast_compat(
             | ArrowDataType::Int32
             | ArrowDataType::Int64
             | ArrowDataType::Float64,
-        ) => Ok(DataTypeCompat::NeedsCast(target_type)),
-        (
+        )
+        | (
             ArrowDataType::Int16,
             ArrowDataType::Int32 | ArrowDataType::Int64 | ArrowDataType::Float64,
-        ) => Ok(DataTypeCompat::NeedsCast(target_type)),
-        (ArrowDataType::Int32, ArrowDataType::Int64 | ArrowDataType::Float64) => {
-            Ok(DataTypeCompat::NeedsCast(target_type))
-        }
-        (ArrowDataType::Float32, ArrowDataType::Float64) => {
-            Ok(DataTypeCompat::NeedsCast(target_type))
-        }
-        (_, ArrowDataType::Decimal128(p, s))
-            if decimal_upcast_factor(source_type, *p, *s).is_some() =>
-        {
-            Ok(DataTypeCompat::NeedsCast(target_type))
-        }
-        (ArrowDataType::Date32, ArrowDataType::Timestamp(_, None)) => {
-            Ok(DataTypeCompat::NeedsCast(target_type))
-        }
+        )
+        | (
+            ArrowDataType::Int32,
+            ArrowDataType::Int64 | ArrowDataType::Float64 | ArrowDataType::Date32,
+        )
+        | (ArrowDataType::Float32, ArrowDataType::Float64)
         // Physical type reinterpretation: some checkpoint writers store date/timestamp columns
         // as plain integers without Parquet logical type annotations. The Delta protocol
         // guarantees data files conform to the table schema, so a schema mismatch (e.g. Int32
@@ -315,8 +306,13 @@ fn check_cast_compat(
         //
         // Keep these date/timestamp rules aligned with
         // `PrimitiveType::is_checkpoint_cast_compatible` in `schema/mod.rs`.
-        (ArrowDataType::Int32, ArrowDataType::Date32) => Ok(DataTypeCompat::NeedsCast(target_type)),
-        (ArrowDataType::Int64, ArrowDataType::Timestamp(TimeUnit::Microsecond, _)) => {
+        | (ArrowDataType::Date32, ArrowDataType::Timestamp(_, None))
+        | (ArrowDataType::Int64, ArrowDataType::Timestamp(TimeUnit::Microsecond, _)) => {
+            Ok(DataTypeCompat::NeedsCast(target_type))
+        }
+        (_, ArrowDataType::Decimal128(p, s))
+            if decimal_upcast_factor(source_type, *p, *s).is_some() =>
+        {
             Ok(DataTypeCompat::NeedsCast(target_type))
         }
         _ => Err(make_arrow_error(format!(
@@ -379,9 +375,13 @@ mod tests {
 
     use rstest::rstest;
 
+    use super::ValidationMode::{Full, TypesAndNames};
     use super::*;
     use crate::arrow::datatypes::DataType::{Decimal128, Int8, Int16, Int32, Int64};
-    use crate::arrow::datatypes::{DataType as ArrowDataType, Field as ArrowField, Fields};
+    use crate::arrow::datatypes::{
+        DECIMAL128_MAX_PRECISION, DECIMAL128_MAX_SCALE, DataType as ArrowDataType,
+        Field as ArrowField, Fields,
+    };
     use crate::engine::arrow_conversion::TryFromKernel as _;
     use crate::schema::{ArrayType, CheckpointFieldKind, DataType, MapType, PrimitiveType, schema};
     use crate::unit_test_utils::assert_result_error_with_message;
@@ -397,8 +397,8 @@ mod tests {
         assert!(
             decimal_upcast_factor(
                 &Decimal128(10, 5),
-                crate::arrow::datatypes::DECIMAL128_MAX_PRECISION,
-                crate::arrow::datatypes::DECIMAL128_MAX_SCALE - 5
+                DECIMAL128_MAX_PRECISION,
+                DECIMAL128_MAX_SCALE - 5
             )
             .is_some()
         );
@@ -463,7 +463,7 @@ mod tests {
             ArrowDataType::BinaryView
         )]
         binary_type: ArrowDataType,
-        #[values(ValidationMode::TypesAndNames, ValidationMode::Full)] mode: ValidationMode,
+        #[values(TypesAndNames, Full)] mode: ValidationMode,
         #[values(false, true)] nullable: bool,
     ) {
         let arrow_type = variant_arrow_struct(
@@ -486,12 +486,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            ensure_data_types(
-                &DataType::unshredded_variant(),
-                &arrow_type,
-                ValidationMode::Full,
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::unshredded_variant(), &arrow_type, Full,).unwrap(),
             DataTypeCompat::Nested
         );
     }
@@ -506,12 +501,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            ensure_data_types(
-                &DataType::unshredded_variant(),
-                &arrow_type,
-                ValidationMode::Full,
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::unshredded_variant(), &arrow_type, Full,).unwrap(),
             DataTypeCompat::Nested
         );
     }
@@ -566,11 +556,7 @@ mod tests {
     #[case::not_a_struct(ArrowDataType::Binary, "Incorrect datatype")]
     fn ensure_variant_rejects(#[case] arrow_type: ArrowDataType, #[case] expected_err: &str) {
         assert_result_error_with_message(
-            ensure_data_types(
-                &DataType::unshredded_variant(),
-                &arrow_type,
-                ValidationMode::Full,
-            ),
+            ensure_data_types(&DataType::unshredded_variant(), &arrow_type, Full),
             expected_err,
         );
     }
@@ -599,9 +585,7 @@ mod tests {
 
     /// A `file` is matched by field name, in both name-based validation modes.
     #[rstest]
-    fn ensure_file_accepts_canonical_struct(
-        #[values(ValidationMode::TypesAndNames, ValidationMode::Full)] mode: ValidationMode,
-    ) {
+    fn ensure_file_accepts_canonical_struct(#[values(TypesAndNames, Full)] mode: ValidationMode) {
         assert_eq!(
             ensure_data_types(
                 &DataType::file_type(),
@@ -618,12 +602,8 @@ mod tests {
         let mut reversed = FILE_FIELDS;
         reversed.reverse();
         assert_eq!(
-            ensure_data_types(
-                &DataType::file_type(),
-                &file_arrow_struct(&reversed),
-                ValidationMode::Full,
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::file_type(), &file_arrow_struct(&reversed), Full,)
+                .unwrap(),
             DataTypeCompat::Nested
         );
     }
@@ -669,7 +649,7 @@ mod tests {
     #[case::not_a_struct(ArrowDataType::Binary, "Incorrect datatype")]
     fn ensure_file_rejects(#[case] arrow_type: ArrowDataType, #[case] expected_err: &str) {
         assert_result_error_with_message(
-            ensure_data_types(&DataType::file_type(), &arrow_type, ValidationMode::Full),
+            ensure_data_types(&DataType::file_type(), &arrow_type, Full),
             expected_err,
         );
     }
@@ -680,7 +660,7 @@ mod tests {
             ensure_data_types(
                 &DataType::decimal(5, 2).unwrap(),
                 &Decimal128(5, 2),
-                ValidationMode::TypesAndNames
+                TypesAndNames
             )
             .is_ok()
         );
@@ -688,7 +668,7 @@ mod tests {
             ensure_data_types(
                 &DataType::decimal(5, 2).unwrap(),
                 &Decimal128(5, 3),
-                ValidationMode::TypesAndNames,
+                TypesAndNames,
             ),
             "Invalid argument error: Incorrect datatype. Expected Decimal128(5, 2), got Decimal128(5, 3)",
         )
@@ -708,7 +688,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(MapType::new(DataType::LONG, DataType::STRING, true)),
                 arrow_field.data_type(),
-                ValidationMode::TypesAndNames
+                TypesAndNames
             )
             .is_ok()
         );
@@ -717,7 +697,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(MapType::new(DataType::LONG, DataType::STRING, false)),
                 arrow_field.data_type(),
-                ValidationMode::Full,
+                Full,
             ),
             "Generic delta kernel error: Map has nullability false in kernel and true in arrow",
         );
@@ -725,7 +705,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(MapType::new(DataType::LONG, DataType::LONG, true)),
                 arrow_field.data_type(),
-                ValidationMode::TypesAndNames,
+                TypesAndNames,
             ),
             "Invalid argument error: Incorrect datatype. Expected long, got Utf8",
         );
@@ -737,7 +717,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::LONG, true)),
                 &ArrowDataType::new_list(Int64, true),
-                ValidationMode::TypesAndNames
+                TypesAndNames
             )
             .is_ok()
         );
@@ -745,7 +725,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::LONG, true)),
                 &ArrowDataType::new_large_list(Int64, true),
-                ValidationMode::TypesAndNames
+                TypesAndNames
             )
             .is_ok()
         );
@@ -753,7 +733,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::STRING, true)),
                 &ArrowDataType::new_list(Int64, true),
-                ValidationMode::TypesAndNames,
+                TypesAndNames,
             ),
             "Invalid argument error: Incorrect datatype. Expected Utf8, got Int64",
         );
@@ -761,7 +741,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::LONG, true)),
                 &ArrowDataType::new_list(Int64, false),
-                ValidationMode::Full,
+                Full,
             ),
             "Generic delta kernel error: List has nullability true in kernel and false in arrow",
         );
@@ -781,7 +761,7 @@ mod tests {
             } ],
         });
         let arrow_struct = ArrowDataType::try_from_kernel(&schema).unwrap();
-        assert!(ensure_data_types(&schema, &arrow_struct, ValidationMode::Full).is_ok());
+        assert!(ensure_data_types(&schema, &arrow_struct, Full).is_ok());
 
         let kernel_simple = DataType::from(schema! {
             nullable "w": LONG,
@@ -796,14 +776,7 @@ mod tests {
             ]),
             true,
         );
-        assert!(
-            ensure_data_types(
-                &kernel_simple,
-                arrow_simple_ok.data_type(),
-                ValidationMode::Full
-            )
-            .is_ok()
-        );
+        assert!(ensure_data_types(&kernel_simple, arrow_simple_ok.data_type(), Full).is_ok());
 
         let arrow_missing_simple = ArrowField::new_struct(
             "arrow_struct",
@@ -811,11 +784,7 @@ mod tests {
             true,
         );
         assert_result_error_with_message(
-            ensure_data_types(
-                &kernel_simple,
-                arrow_missing_simple.data_type(),
-                ValidationMode::Full,
-            ),
+            ensure_data_types(&kernel_simple, arrow_missing_simple.data_type(), Full),
             "Invalid argument error: Missing Struct fields x (Up to five missing fields shown)",
         );
 
@@ -831,7 +800,7 @@ mod tests {
             ensure_data_types(
                 &kernel_simple,
                 arrow_nullable_mismatch_simple.data_type(),
-                ValidationMode::Full,
+                Full,
             ),
             "Generic delta kernel error: w has nullability true in kernel and false in arrow",
         );
@@ -851,7 +820,7 @@ mod tests {
             ArrowField::new("x", ArrowDataType::Utf8, true),
         ]));
         assert_eq!(
-            ensure_data_types(&kernel, &arrow, ValidationMode::Full).unwrap(),
+            ensure_data_types(&kernel, &arrow, Full).unwrap(),
             DataTypeCompat::Nested
         );
     }
@@ -869,7 +838,7 @@ mod tests {
             ArrowField::new("x", ArrowDataType::Utf8, true),
         ]));
         assert_result_error_with_message(
-            ensure_data_types(&kernel, &arrow, ValidationMode::Full),
+            ensure_data_types(&kernel, &arrow, Full),
             "Incorrect datatype",
         );
     }
@@ -877,28 +846,18 @@ mod tests {
     #[test]
     fn ensure_views() {
         assert_eq!(
-            ensure_data_types(
-                &DataType::STRING,
-                &ArrowDataType::Utf8View,
-                ValidationMode::Full
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::STRING, &ArrowDataType::Utf8View, Full).unwrap(),
             DataTypeCompat::Identical
         );
         assert_eq!(
-            ensure_data_types(
-                &DataType::BINARY,
-                &ArrowDataType::BinaryView,
-                ValidationMode::Full
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::BINARY, &ArrowDataType::BinaryView, Full).unwrap(),
             DataTypeCompat::Identical
         );
         assert_eq!(
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::LONG, true)),
                 &ArrowDataType::ListView(Arc::new(ArrowField::new_list_field(Int64, true))),
-                ValidationMode::Full
+                Full
             )
             .unwrap(),
             DataTypeCompat::Identical
@@ -907,7 +866,7 @@ mod tests {
             ensure_data_types(
                 &DataType::from(ArrayType::new(DataType::LONG, true)),
                 &ArrowDataType::LargeListView(Arc::new(ArrowField::new_list_field(Int64, true))),
-                ValidationMode::Full
+                Full
             )
             .unwrap(),
             DataTypeCompat::Identical
@@ -917,21 +876,11 @@ mod tests {
     #[test]
     fn ensure_large_strings_and_binary() {
         assert_eq!(
-            ensure_data_types(
-                &DataType::STRING,
-                &ArrowDataType::LargeUtf8,
-                ValidationMode::Full
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::STRING, &ArrowDataType::LargeUtf8, Full).unwrap(),
             DataTypeCompat::Identical
         );
         assert_eq!(
-            ensure_data_types(
-                &DataType::BINARY,
-                &ArrowDataType::LargeBinary,
-                ValidationMode::Full
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::BINARY, &ArrowDataType::LargeBinary, Full).unwrap(),
             DataTypeCompat::Identical
         );
     }
@@ -940,16 +889,12 @@ mod tests {
     fn ensure_int32_to_date_reinterpretation() {
         // Int32 -> Date32: checkpoint writers may omit the DATE logical type annotation
         assert_eq!(
-            ensure_data_types(&DataType::DATE, &Int32, ValidationMode::TypesAndNames).unwrap(),
+            ensure_data_types(&DataType::DATE, &Int32, TypesAndNames).unwrap(),
             DataTypeCompat::NeedsCast(ArrowDataType::Date32)
         );
         // Reverse is not supported: Date32 -> Int32
         assert_result_error_with_message(
-            ensure_data_types(
-                &DataType::INTEGER,
-                &ArrowDataType::Date32,
-                ValidationMode::TypesAndNames,
-            ),
+            ensure_data_types(&DataType::INTEGER, &ArrowDataType::Date32, TypesAndNames),
             "Incorrect datatype",
         );
     }
@@ -959,18 +904,13 @@ mod tests {
         // Int64 -> Timestamp (with UTC timezone, i.e. kernel `timestamp`)
         let ts_utc = ArrowDataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
         assert_eq!(
-            ensure_data_types(&DataType::TIMESTAMP, &Int64, ValidationMode::TypesAndNames).unwrap(),
+            ensure_data_types(&DataType::TIMESTAMP, &Int64, TypesAndNames).unwrap(),
             DataTypeCompat::NeedsCast(ts_utc)
         );
         // Int64 -> TimestampNtz (no timezone, i.e. kernel `timestamp_ntz`)
         let ts_ntz = ArrowDataType::Timestamp(TimeUnit::Microsecond, None);
         assert_eq!(
-            ensure_data_types(
-                &DataType::TIMESTAMP_NTZ,
-                &Int64,
-                ValidationMode::TypesAndNames
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::TIMESTAMP_NTZ, &Int64, TypesAndNames).unwrap(),
             DataTypeCompat::NeedsCast(ts_ntz)
         );
         // Reverse is not supported
@@ -978,7 +918,7 @@ mod tests {
             ensure_data_types(
                 &DataType::LONG,
                 &ArrowDataType::Timestamp(TimeUnit::Microsecond, None),
-                ValidationMode::TypesAndNames,
+                TypesAndNames,
             ),
             "Incorrect datatype",
         );
@@ -987,21 +927,11 @@ mod tests {
     #[test]
     fn interval_maps_to_physical_integer() {
         assert_eq!(
-            ensure_data_types(
-                &DataType::INTERVAL_YEAR_MONTH,
-                &Int32,
-                ValidationMode::TypesAndNames
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::INTERVAL_YEAR_MONTH, &Int32, TypesAndNames).unwrap(),
             DataTypeCompat::Identical
         );
         assert_eq!(
-            ensure_data_types(
-                &DataType::INTERVAL_DAY_TIME,
-                &Int64,
-                ValidationMode::TypesAndNames
-            )
-            .unwrap(),
+            ensure_data_types(&DataType::INTERVAL_DAY_TIME, &Int64, TypesAndNames).unwrap(),
             DataTypeCompat::Identical
         );
     }
@@ -1018,7 +948,7 @@ mod tests {
         arrow_type: ArrowDataType,
     ) {
         assert_result_error_with_message(
-            ensure_data_types(&interval, &arrow_type, ValidationMode::TypesAndNames),
+            ensure_data_types(&interval, &arrow_type, TypesAndNames),
             "Incorrect datatype",
         );
     }

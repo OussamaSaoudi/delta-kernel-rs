@@ -280,7 +280,7 @@ async fn compaction_reads_match_commits(
         );
         assert_eq!(fresh.table_properties(), baseline.table_properties());
         reads.clear();
-        assert_eq!(scan_results(fresh.clone(), engine.clone())?, *expected);
+        assert_eq!(scan_results(fresh, engine.clone())?, *expected);
         let eligible = ranges.iter().any(|&(start, end)| {
             end <= baseline.version() && (!checkpoint || baseline.version() < 2 || start > 2)
         });
@@ -352,7 +352,7 @@ async fn checkpoint_from_compacted_log_preserves_rows() -> Result<(), Box<dyn st
             .any(|p| p.path().ends_with(".compacted.json"))
     );
     let reloaded = Snapshot::builder_for(table.table_root()).build(engine.as_ref())?;
-    assert_eq!(scan_results(reloaded, engine.clone())?, expected);
+    assert_eq!(scan_results(reloaded, engine)?, expected);
     Ok(())
 }
 

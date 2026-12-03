@@ -220,6 +220,7 @@ pub fn check_action_timestamps<'a>(
 /// and return that size.
 pub async fn get_and_check_all_parquet_sizes(store: Arc<DynObjectStore>, path: &str) -> u64 {
     use futures::stream::StreamExt;
+
     let files: Vec<_> = store.list(Some(&Path::from(path))).collect().await;
     let parquet_files = files
         .into_iter()
@@ -472,7 +473,7 @@ pub async fn create_dv_table_with_files(
     };
     txn.add_files(metadata);
 
-    let _ = txn.commit(engine.as_ref())?;
+    txn.commit(engine.as_ref())?.unwrap_committed();
 
     let paths: Vec<String> = file_paths.iter().map(|&s| s.to_string()).collect();
     Ok((store, engine, table_url, paths))

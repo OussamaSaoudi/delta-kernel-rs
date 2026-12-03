@@ -1,3 +1,5 @@
+use std::fmt::Debug;
+
 use derive_more::Deref;
 
 use crate::arrow::array::{ArrayRef, BooleanArray, RecordBatch};

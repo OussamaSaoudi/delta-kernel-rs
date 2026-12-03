@@ -341,18 +341,15 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
     fn on_event(&self, _: &TracingEvent<'_>, _context: Context<'_, S>) {
-        match self.buf.lock() {
-            Ok(mut buf) => {
-                let message = String::from_utf8_lossy(&buf);
-                let message = kernel_string_slice!(message);
-                (self.callback)(message);
-                buf.clear();
-            }
-            Err(_) => {
-                let message = "INTERNAL KERNEL ERROR: Could not lock message buffer.";
-                let message = kernel_string_slice!(message);
-                (self.callback)(message);
-            }
+        if let Ok(mut buf) = self.buf.lock() {
+            let message = String::from_utf8_lossy(&buf);
+            let message = kernel_string_slice!(message);
+            (self.callback)(message);
+            buf.clear();
+        } else {
+            let message = "INTERNAL KERNEL ERROR: Could not lock message buffer.";
+            let message = kernel_string_slice!(message);
+            (self.callback)(message);
         }
     }
 }
@@ -400,12 +397,11 @@ struct FfiMetricsReporter {
 
 impl MetricsReporter for FfiMetricsReporter {
     fn report(&self, event: KernelMetricEvent) {
-        let callback = match self.callback.lock() {
-            Ok(guard) => *guard,
-            Err(_) => {
-                error!("Failed to lock metrics callback (mutex poisoned).");
-                return;
-            }
+        let callback = if let Ok(guard) = self.callback.lock() {
+            *guard
+        } else {
+            error!("Failed to lock metrics callback (mutex poisoned).");
+            return;
         };
         if let Some(callback) = callback {
             with_ffi_event(&event, |ffi_event| callback(ffi_event));
@@ -509,16 +505,15 @@ fn build_log_line_layer(
         }};
     }
 
-    use LogLineFormat::*;
     match (format, with_time) {
-        (FULL, true) => boxed_log_line!(),
-        (FULL, false) => boxed_log_line!(without_time()),
-        (COMPACT, true) => boxed_log_line!(compact()),
-        (COMPACT, false) => boxed_log_line!(compact().without_time()),
-        (PRETTY, true) => boxed_log_line!(pretty()),
-        (PRETTY, false) => boxed_log_line!(pretty().without_time()),
-        (JSON, true) => boxed_log_line!(json()),
-        (JSON, false) => boxed_log_line!(json().without_time()),
+        (LogLineFormat::FULL, true) => boxed_log_line!(),
+        (LogLineFormat::FULL, false) => boxed_log_line!(without_time()),
+        (LogLineFormat::COMPACT, true) => boxed_log_line!(compact()),
+        (LogLineFormat::COMPACT, false) => boxed_log_line!(compact().without_time()),
+        (LogLineFormat::PRETTY, true) => boxed_log_line!(pretty()),
+        (LogLineFormat::PRETTY, false) => boxed_log_line!(pretty().without_time()),
+        (LogLineFormat::JSON, true) => boxed_log_line!(json()),
+        (LogLineFormat::JSON, false) => boxed_log_line!(json().without_time()),
     }
 }
 
@@ -1027,12 +1022,13 @@ mod tests {
     }
 
     fn event_callback_with_filter(event: Event, expected_log_lines: Vec<&str>) {
+        use std::path::MAIN_SEPARATOR;
+
         let msg: &str = unsafe { TryFromStringSlice::try_from_slice(&event.message).unwrap() };
         let target: &str = unsafe { TryFromStringSlice::try_from_slice(&event.target).unwrap() };
         let file: &str = unsafe { TryFromStringSlice::try_from_slice(&event.file).unwrap() };
 
         // file path will use \ on windows
-        use std::path::MAIN_SEPARATOR;
         let expected_file = format!("ffi{MAIN_SEPARATOR}src{MAIN_SEPARATOR}ffi_tracing.rs");
 
         let ok = target == "delta_kernel_ffi::ffi_tracing::tests"
@@ -1105,7 +1101,7 @@ mod tests {
 
         check_events(tracing::Level::INFO, expected_lines);
         setup_events();
-        with_events(|events| assert!(events.is_none_or(|events| events.is_empty())));
+        with_events(|events| assert!(events.is_none_or(<[_]>::is_empty)));
 
         // Ensure we can setup again with a new callback and a new tracing level
         unsafe { enable_event_tracing(event_callback_with_filter_2, Level::DEBUG) };

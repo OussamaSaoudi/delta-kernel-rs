@@ -859,8 +859,7 @@ mod tests {
             DataType::Utf8,
             true,
         )]));
-        let batch =
-            RecordBatch::try_new(schema.clone(), vec![Arc::new(StringArray::from(values))])?;
+        let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(values))])?;
         Ok(Box::new(ArrowEngineData::new(batch)))
     }
 

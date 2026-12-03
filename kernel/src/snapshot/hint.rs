@@ -592,7 +592,7 @@ mod tests {
     fn resolved_checkpoint_hint_exports_and_rebuilds(
         #[case] table: &str,
         #[values(false, true)] omit_hint: bool,
-    ) -> crate::Result<()> {
+    ) -> Result<()> {
         // Given: an unresolved snapshot with or without a writer hint.
         let (engine, original, _tempdir) = load_test_table(table)?;
         let mut segment = original.log_segment().clone();
@@ -1496,10 +1496,10 @@ mod tests {
             "CRC protocol does not match",
         );
 
-        let mut wrong_metadata = hint.clone();
+        let mut wrong_metadata = hint;
         wrong_metadata.crc = Some(Arc::new(Crc {
             metadata: Metadata::default(),
-            ..matching_crc.clone()
+            ..matching_crc
         }));
         assert_hint_error(
             SnapshotBuilder::new_for(&table_root),

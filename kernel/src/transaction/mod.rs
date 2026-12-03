@@ -757,10 +757,7 @@ impl<STATE, MODE: ExecutionMode> Transaction<STATE, MODE> {
 
     /// Determines the commit type based on whether this is a create-table operation and whether
     /// the table is catalog-managed.
-    fn determine_commit_type(
-        is_create: bool,
-        table_config: &crate::table_configuration::TableConfiguration,
-    ) -> CommitType {
+    fn determine_commit_type(is_create: bool, table_config: &TableConfiguration) -> CommitType {
         let is_catalog_managed = table_config.is_catalog_managed();
 
         // TODO: Handle UpgradeToCatalogManaged and DowngradeToPathBased when ALTER TABLE
@@ -803,7 +800,7 @@ impl<STATE, MODE: ExecutionMode> Transaction<STATE, MODE> {
         in_commit_timestamp: Option<i64>,
         new_protocol: Option<Protocol>,
         new_metadata: Option<Metadata>,
-        domain_metadata_changes: Vec<crate::actions::DomainMetadata>,
+        domain_metadata_changes: Vec<DomainMetadata>,
     ) -> KernelResult<CommitMetadata> {
         let log_root = LogRoot::new(self.effective_table_config.table_root().clone())?;
         let is_create = self.is_create_table();
@@ -1592,6 +1589,8 @@ pub struct RetryableTransaction<STATE = UpdateTable, MODE: ExecutionMode = Imper
 
 #[cfg(test)]
 mod tests {
+    use crate::actions::deletion_vector::DeletionVectorDescriptor;
+
     // Manifest-commit and root-manifest tests live in their own file
     // (tests/manifest_commit_tests.rs) but as a submodule of `tests`, so they reuse this
     // module's private helpers (e.g. `create_existing_table_txn`) without widening their
@@ -1610,7 +1609,6 @@ mod tests {
 
     use super::*;
     use crate::actions::CommitInfo;
-    use crate::actions::deletion_vector::DeletionVectorDescriptor;
     use crate::arrow::array::{
         ArrayRef, Float64Array, Int32Array, Int64Array, NullArray, StringArray,
     };
@@ -1983,6 +1981,7 @@ mod tests {
         use crate::actions::deletion_vector::{
             DeletionVectorDescriptor, DeletionVectorStorageType,
         };
+
         DeletionVectorDescriptor {
             storage_type: DeletionVectorStorageType::PersistedRelative,
             path_or_inline_dv: format!("dv_{path_suffix}"),
@@ -2059,7 +2058,7 @@ mod tests {
         assert!(abs_path2.as_str().contains(&prefix));
 
         // Test that two paths with same prefix are different (unique UUIDs)
-        let dv_path3 = write_context.new_deletion_vector_path(prefix.clone());
+        let dv_path3 = write_context.new_deletion_vector_path(prefix);
         let abs_path3 = dv_path3.absolute_path()?;
         assert_ne!(abs_path2, abs_path3);
 
@@ -3063,7 +3062,7 @@ mod tests {
     fn test_validate_blind_append_rejects_create_table() -> Result<()> {
         let tempdir = tempfile::tempdir().map_err(KernelError::from)?;
         let schema = schema_ref! { nullable "id": INTEGER };
-        let engine = Arc::new(crate::engine::sync::SyncEngine::new());
+        let engine = Arc::new(SyncEngine::new());
         let mut txn = create_table(
             tempdir.path().to_str().expect("valid temp path"),
             schema,
@@ -3084,13 +3083,12 @@ mod tests {
     }
 
     #[test]
-    fn test_blind_append_sets_commit_info_flag() -> KernelResult<()> {
+    fn test_blind_append_sets_commit_info_flag() {
         let commit_info = CommitInfo::new(1, None, None, None, true);
         assert_eq!(commit_info.is_blind_append, Some(true));
 
         let commit_info_false = CommitInfo::new(1, None, None, None, false);
         assert_eq!(commit_info_false.is_blind_append, None);
-        Ok(())
     }
 
     #[test]
@@ -3274,7 +3272,7 @@ mod tests {
         let handler = ArrowEvaluationHandler;
         let evaluator = handler.new_expression_evaluator(
             input_schema,
-            logical_to_physical_expression.clone(),
+            logical_to_physical_expression,
             physical_schema.clone().into(),
         )?;
         let result = evaluator.evaluate(data.as_ref())?;
@@ -3430,7 +3428,7 @@ mod tests {
     fn disallow_catalog_committer_for_non_catalog_managed_table() {
         let storage = Arc::new(InMemory::new());
         let table_root = url::Url::parse("memory:///").unwrap();
-        let engine = crate::engine::sync::SyncEngine::new_with_store(storage.clone());
+        let engine = SyncEngine::new_with_store(storage.clone());
 
         // Create a non-catalog-managed table (no catalogManaged feature)
         let actions = [
@@ -3463,7 +3461,7 @@ mod tests {
     #[test]
     fn disallow_catalog_committer_for_non_catalog_managed_create_table() {
         let storage = Arc::new(InMemory::new());
-        let engine = crate::engine::sync::SyncEngine::new_with_store(storage);
+        let engine = SyncEngine::new_with_store(storage);
 
         // Create a non-catalog-managed table using a catalog committer
         let schema = schema_ref! { nullable "id": INTEGER };

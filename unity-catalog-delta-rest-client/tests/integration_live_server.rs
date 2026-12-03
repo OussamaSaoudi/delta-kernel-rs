@@ -7,7 +7,6 @@
 //!
 //!   cargo nextest run -p unity-catalog-delta-rest-client --features integration-test -E
 //! 'test(live_)'
-#![cfg(feature = "integration-test")]
 
 use unity_catalog_delta_client_api::{CreateStagingTableRequest, Operation};
 use unity_catalog_delta_rest_client::{ClientConfig, UCDeltaTableClient};

@@ -226,7 +226,7 @@ impl From<kernel::LogSegmentLoadType> for LogSegmentLoadType {
         match t {
             kernel::LogSegmentLoadType::Full => Self::Full,
             kernel::LogSegmentLoadType::Incremental => Self::Incremental,
-            _ => Self::Unknown,
+            kernel::LogSegmentLoadType::Unknown | _ => Self::Unknown,
         }
     }
 }
@@ -237,7 +237,7 @@ impl From<kernel::SnapshotLoadType> for SnapshotLoadType {
             kernel::SnapshotLoadType::Full => Self::Full,
             kernel::SnapshotLoadType::Incremental => Self::Incremental,
             kernel::SnapshotLoadType::SnapshotHint => Self::SnapshotHint,
-            _ => Self::Unknown,
+            kernel::SnapshotLoadType::Unknown | _ => Self::Unknown,
         }
     }
 }
@@ -290,7 +290,7 @@ impl From<kernel::ProtocolMetadataSource> for ProtocolMetadataSource {
             kernel::ProtocolMetadataSource::CrcAdvancedByReplay => Self::CrcAdvancedByReplay,
             kernel::ProtocolMetadataSource::CrcSeededPmOnlyReplay => Self::CrcSeededPmOnlyReplay,
             kernel::ProtocolMetadataSource::FullReplay => Self::FullReplay,
-            _ => Self::Unknown,
+            kernel::ProtocolMetadataSource::Unknown | _ => Self::Unknown,
         }
     }
 }
@@ -565,7 +565,7 @@ impl From<kernel::CrcReadFailureReason> for CrcReadFailureReason {
             kernel::CrcReadFailureReason::Empty => Self::Empty,
             kernel::CrcReadFailureReason::Parsing => Self::Parsing,
             kernel::CrcReadFailureReason::Cancelled => Self::Cancelled,
-            _ => Self::Error,
+            kernel::CrcReadFailureReason::Error | _ => Self::Error,
         }
     }
 }
@@ -755,6 +755,7 @@ impl MetricEvent {
     /// fields.
     pub(crate) fn from_kernel(event: &kernel::MetricEvent) -> Self {
         use kernel::MetricEvent as K;
+
         match event {
             K::LogSegmentLoadSuccess(kernel::LogSegmentLoadSuccess {
                 operation_id,

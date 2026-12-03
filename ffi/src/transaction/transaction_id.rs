@@ -171,7 +171,7 @@ mod tests {
             let committed = ok_or_panic(result);
             unsafe { free_committed_transaction(committed) };
 
-            let snapshot: Arc<Snapshot> = Snapshot::builder_for(table_url.clone())
+            let snapshot: Arc<Snapshot> = Snapshot::builder_for(table_url)
                 .at_version(1)
                 .build(&engine)?;
 
@@ -191,7 +191,7 @@ mod tests {
 
             // Check versions through ffi handles. `get_app_id_version` borrows the handle, so
             // one handle serves all three calls and is freed once at the end.
-            let snapshot_handle: Handle<SharedSnapshot> = snapshot.clone().into();
+            let snapshot_handle: Handle<SharedSnapshot> = snapshot.into();
             let version1 = ok_or_panic(unsafe {
                 get_app_id_version(
                     snapshot_handle.shallow_copy(),

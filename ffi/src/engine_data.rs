@@ -186,6 +186,7 @@ unsafe fn get_engine_data_impl(
 
 #[cfg(all(test, feature = "default-engine-base"))]
 mod tests {
+
     use std::sync::Arc;
 
     use delta_kernel::arrow::array::{Array, Int32Array, StructArray};

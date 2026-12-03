@@ -559,9 +559,10 @@ pub(crate) mod adaptive_metadata_fixtures {
     pub(crate) fn setup_table() -> Result<(SyncEngine, Url)> {
         let engine = SyncEngine::in_memory();
         let schema = schema_ref! { nullable "id": INTEGER };
-        let _ = create_table("memory:///", schema, "test", true)
+        create_table("memory:///", schema, "test", true)
             .build(&engine, Box::new(FileSystemCommitter::new()))?
-            .commit(&engine)?;
+            .commit(&engine)?
+            .unwrap_committed();
         let table_root = Snapshot::builder_for("memory:///")
             .build(&engine)?
             .table_root()

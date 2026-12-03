@@ -32,10 +32,12 @@ fn emit(expr: &Expr, kernel: &Path) -> syn::Result<TokenStream> {
                     #kernel::expressions::lit(#expr)
                 })
             }
-            _ => Err(Error::new_spanned(
-                expr,
-                "expected a numeric, boolean, or string literal",
-            )),
+            Lit::ByteStr(_) | Lit::CStr(_) | Lit::Byte(_) | Lit::Char(_) | Lit::Verbatim(_) | _ => {
+                Err(Error::new_spanned(
+                    expr,
+                    "expected a numeric, boolean, or string literal",
+                ))
+            }
         },
         Expr::Unary(unary) if unary.attrs.is_empty() && matches!(unary.op, UnOp::Neg(_)) => {
             let numeric_literal = match ungroup(&unary.expr) {

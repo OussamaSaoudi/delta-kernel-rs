@@ -715,9 +715,7 @@ impl InCommitTimestampVisitor {
     }
 }
 impl RowVisitor for InCommitTimestampVisitor {
-    fn selected_column_names_and_types(
-        &self,
-    ) -> (&'static [crate::schema::ColumnName], &'static [DataType]) {
+    fn selected_column_names_and_types(&self) -> (&'static [ColumnName], &'static [DataType]) {
         static NAMES_AND_TYPES: LazyLock<ColumnNamesAndTypes> = LazyLock::new(|| {
             let names = vec![column_name!("commitInfo.inCommitTimestamp")];
             let types = vec![DataType::LONG];
@@ -727,11 +725,7 @@ impl RowVisitor for InCommitTimestampVisitor {
         NAMES_AND_TYPES.as_ref()
     }
 
-    fn visit<'a>(
-        &mut self,
-        row_count: usize,
-        getters: &[&'a dyn crate::engine_data::GetData<'a>],
-    ) -> KernelResult<()> {
+    fn visit<'a>(&mut self, row_count: usize, getters: &[&'a dyn GetData<'a>]) -> KernelResult<()> {
         require!(
             getters.len() == 1,
             KernelError::InternalError(format!(
@@ -1380,6 +1374,7 @@ mod tests {
     #[cfg(feature = "adaptive-metadata-in-dev")]
     fn checkpoint_commit(elements: &[&str]) -> Box<dyn crate::EngineData> {
         use crate::unit_test_utils::parse_json_batch;
+
         let commit = format!(r#"{{"checkpoint":[{}]}}"#, elements.join(","));
         parse_json_batch(StringArray::from(vec![commit]))
     }
@@ -1492,12 +1487,12 @@ mod tests {
 
     #[test]
     fn test_parse_metadata() -> KernelResult<()> {
-        let data = action_batch();
-        let parsed = Metadata::try_new_from_data(data.as_ref())?.unwrap();
-
         use crate::table_properties::{
             COLUMN_MAPPING_MODE, ENABLE_CHANGE_DATA_FEED, ENABLE_DELETION_VECTORS,
         };
+
+        let data = action_batch();
+        let parsed = Metadata::try_new_from_data(data.as_ref())?.unwrap();
 
         let configuration = HashMap::from_iter([
             (ENABLE_DELETION_VECTORS.to_string(), "true".to_string()),

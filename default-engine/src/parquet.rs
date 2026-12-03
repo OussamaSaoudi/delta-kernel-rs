@@ -294,7 +294,7 @@ async fn read_parquet_files_impl(
     if files[0].location.is_presigned() {
         let file_opener = Box::new(PresignedUrlOpener::new(
             batch_size,
-            physical_schema.clone(),
+            physical_schema,
             predicate,
         ));
         let stream = FileStream::new(files, arrow_schema, file_opener)?.map_ok(
@@ -465,6 +465,7 @@ async fn open_parquet_file(
     #[allow(deprecated)]
     let mut reader = {
         use delta_kernel::object_store::ObjectStoreScheme;
+
         // HACK: unfortunately, `ParquetObjectReader` under the hood does a suffix range
         // request which isn't supported by Azure. For now we just detect if the URL is
         // pointing to azure and if so, do a HEAD request so we can pass in file size to the
@@ -503,7 +504,7 @@ async fn open_parquet_file(
         .fold_with(limit, ParquetRecordBatchStreamBuilder::with_limit)
         .with_batch_size(batch_size);
 
-    let mut row_indexes = row_indexes.map(|rb| rb.build()).transpose()?;
+    let mut row_indexes = row_indexes.map(RowIndexBuilder::build).transpose()?;
     let stream = builder.build()?;
 
     let stream = stream.map(move |rbr| {
@@ -575,7 +576,7 @@ impl FileOpener for PresignedUrlOpener {
                 .with_batch_size(batch_size)
                 .build()?;
 
-            let mut row_indexes = row_indexes.map(|rb| rb.build()).transpose()?;
+            let mut row_indexes = row_indexes.map(RowIndexBuilder::build).transpose()?;
             let stream = futures::stream::iter(reader);
             let stream = stream.map(move |rbr| {
                 fixup_parquet_read(
@@ -600,7 +601,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use bytes::Bytes;
-    use delta_kernel::EngineData;
     use delta_kernel::actions::{NUM_RECORDS, TIGHT_BOUNDS};
     use delta_kernel::arrow::array::{
         Array, AsArray, BinaryArray, BooleanArray, Date32Array, Decimal128Array, Float32Array,
@@ -624,6 +624,7 @@ mod tests {
     use delta_kernel::schema::{
         ColumnMetadataKey, DataType, MetadataValue, StructField, StructType, schema, schema_ref,
     };
+    use delta_kernel::{EngineData, KernelResult};
     use delta_kernel_default_engine_test_utils::{
         assert_result_error_with_message, current_time_ms,
         try_into_record_batch as into_record_batch,
@@ -1085,7 +1086,7 @@ mod tests {
         let size = 1_000_000;
         let last_modified = 10000000000;
         let num_records = 10;
-        let file_metadata = FileMeta::new(location.clone(), last_modified, size);
+        let file_metadata = FileMeta::new(location, last_modified, size);
         let stats = StructArray::try_new(
             vec![
                 Field::new(NUM_RECORDS, ArrowDataType::Int64, true),
@@ -1398,7 +1399,7 @@ mod tests {
             .try_collect()
             .unwrap();
 
-        let row_counts: Vec<usize> = data.iter().map(|b| b.num_rows()).collect();
+        let row_counts: Vec<usize> = data.iter().map(RecordBatch::num_rows).collect();
         assert_eq!(row_counts, vec![4, 4, 2]);
     }
 
@@ -1743,7 +1744,9 @@ mod tests {
         match field_id {
             delta_kernel::schema::MetadataValue::String(id) => assert_eq!(id, "42"),
             delta_kernel::schema::MetadataValue::Number(id) => assert_eq!(*id, 42),
-            other => panic!("Expected String or Number, got {other:?}"),
+            other @ MetadataValue::Boolean(_) | other @ MetadataValue::Other(_) => {
+                panic!("Expected String or Number, got {other:?}")
+            }
         }
     }
 
@@ -1874,9 +1877,7 @@ mod tests {
         let reader = ParquetObjectReader::new(store, path);
         let builder = ParquetRecordBatchStreamBuilder::new(reader).await.unwrap();
         let kv = builder.metadata().file_metadata().key_value_metadata();
-        let has = kv
-            .map(|kv| kv.iter().any(|e| e.key == ARROW_SCHEMA_META_KEY))
-            .unwrap_or(false);
+        let has = kv.is_some_and(|kv| kv.iter().any(|e| e.key == ARROW_SCHEMA_META_KEY));
         assert!(
             !has,
             "Parquet file should not contain embedded Arrow schema metadata"

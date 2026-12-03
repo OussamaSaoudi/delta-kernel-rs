@@ -233,21 +233,18 @@ mod tests {
     fn executor_is_inherited(#[case] inner: Arc<dyn Engine>) {
         let expected = inner.plan_executor();
         let engine = DelegatingEngine::new(inner);
-        match expected {
-            Some(expected) => {
-                assert!(Arc::ptr_eq(&engine.plan_executor().unwrap(), &expected));
-                assert!(Arc::ptr_eq(
-                    &engine.require_plan_executor().unwrap(),
-                    &expected
-                ));
-            }
-            None => {
-                assert!(engine.plan_executor().is_none());
-                assert!(matches!(
-                    engine.require_plan_executor(),
-                    Err(KernelError::Unsupported(_))
-                ));
-            }
+        if let Some(expected) = expected {
+            assert!(Arc::ptr_eq(&engine.plan_executor().unwrap(), &expected));
+            assert!(Arc::ptr_eq(
+                &engine.require_plan_executor().unwrap(),
+                &expected
+            ));
+        } else {
+            assert!(engine.plan_executor().is_none());
+            assert!(matches!(
+                engine.require_plan_executor(),
+                Err(KernelError::Unsupported(_))
+            ));
         }
     }
 

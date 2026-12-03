@@ -1715,22 +1715,17 @@ pub(crate) fn normalize_column_names_to_schema_casing(
             let mut normalized: Vec<String> = Vec::with_capacity(path.len());
             let mut current_schema = schema;
             for (i, field_name) in path.iter().enumerate() {
-                match current_schema
+                let Some(field) = current_schema
                     .fields()
-                    .find(|f| f.name().eq_ignore_ascii_case(field_name))
-                {
-                    Some(f) => {
-                        normalized.push(f.name().to_string());
-                        if let DataType::Struct(inner) | DataType::File(inner) = f.data_type() {
-                            current_schema = inner;
-                        }
-                    }
-                    None => {
-                        // Field name not found at this level -- keep remaining path
-                        // unchanged so validation reports the user's original input.
-                        normalized.extend(path[i..].iter().cloned());
-                        break;
-                    }
+                    .find(|field| field.name().eq_ignore_ascii_case(field_name))
+                else {
+                    // Keep the rest unchanged so validation reports the original input.
+                    normalized.extend(path[i..].iter().cloned());
+                    break;
+                };
+                normalized.push(field.name().to_string());
+                if let DataType::Struct(inner) | DataType::File(inner) = field.data_type() {
+                    current_schema = inner;
                 }
             }
             ColumnName::new(normalized.iter().map(|s| s.as_str()))
@@ -2161,20 +2156,19 @@ impl PrimitiveType {
     ///   Delta protocol type widening rule)
     #[internal_api]
     pub(crate) fn can_widen_to(&self, target: &Self) -> bool {
-        use PrimitiveType::*;
         matches!(
             (self, target),
             // Integer widening: smaller types can be read as larger ones
-            (Byte, Short | Integer | Long)
-                | (Short, Integer | Long)
-                | (Integer, Long)
+            (Self::Byte, Self::Short | Self::Integer | Self::Long)
+                | (Self::Short, Self::Integer | Self::Long)
+                | (Self::Integer, Self::Long)
                 // Float widening: float can be read as double
-                | (Float, Double)
+                | (Self::Float, Self::Double)
                 // Timestamp equivalence: both are i64 microseconds since epoch, differing only
                 // in timezone semantics. The parquet representation is identical, so reading
                 // one as the other is safe at the data layer.
-                | (Timestamp, TimestampNtz)
-                | (TimestampNtz, Timestamp)
+                | (Self::Timestamp, Self::TimestampNtz)
+                | (Self::TimestampNtz, Self::Timestamp)
         )
     }
 
@@ -2416,22 +2410,20 @@ impl IntervalFieldRange {
 }
 
 pub(crate) fn parse_interval_type(s: &str) -> Option<IntervalFieldRange> {
-    use IntervalField::*;
-
     let (start, end) = match s {
-        "interval year" => (Year, Year),
-        "interval month" => (Month, Month),
-        "interval year to month" => (Year, Month),
-        "interval day" => (Day, Day),
-        "interval hour" => (Hour, Hour),
-        "interval minute" => (Minute, Minute),
-        "interval second" => (Second, Second),
-        "interval day to hour" => (Day, Hour),
-        "interval day to minute" => (Day, Minute),
-        "interval day to second" => (Day, Second),
-        "interval hour to minute" => (Hour, Minute),
-        "interval hour to second" => (Hour, Second),
-        "interval minute to second" => (Minute, Second),
+        "interval year" => (IntervalField::Year, IntervalField::Year),
+        "interval month" => (IntervalField::Month, IntervalField::Month),
+        "interval year to month" => (IntervalField::Year, IntervalField::Month),
+        "interval day" => (IntervalField::Day, IntervalField::Day),
+        "interval hour" => (IntervalField::Hour, IntervalField::Hour),
+        "interval minute" => (IntervalField::Minute, IntervalField::Minute),
+        "interval second" => (IntervalField::Second, IntervalField::Second),
+        "interval day to hour" => (IntervalField::Day, IntervalField::Hour),
+        "interval day to minute" => (IntervalField::Day, IntervalField::Minute),
+        "interval day to second" => (IntervalField::Day, IntervalField::Second),
+        "interval hour to minute" => (IntervalField::Hour, IntervalField::Minute),
+        "interval hour to second" => (IntervalField::Hour, IntervalField::Second),
+        "interval minute to second" => (IntervalField::Minute, IntervalField::Second),
         _ => return None,
     };
     Some(IntervalFieldRange { start, end })
@@ -4663,7 +4655,7 @@ mod tests {
             StructField::not_null("field2", DataType::INTEGER),
             StructField::nullable("field3", DataType::BOOLEAN),
         ];
-        let struct_type = StructType::new_unchecked(fields.clone());
+        let struct_type = StructType::new_unchecked(fields);
 
         // Test fields() method returns reference iterator
         let field_names: Vec<_> = struct_type.fields().map(|f| f.name()).collect();
@@ -4798,7 +4790,7 @@ mod tests {
             StructField::nullable("field1", DataType::STRING),
             StructField::not_null("field2", DataType::INTEGER),
         ];
-        let struct_type = StructType::new_unchecked(original_fields.clone());
+        let struct_type = StructType::new_unchecked(original_fields);
 
         // Test collecting from reference iterator
         let collected_refs: Vec<&StructField> = struct_type.fields().collect();
@@ -5073,7 +5065,7 @@ mod tests {
         );
         assert_eq!(
             MetadataColumnSpec::FilePath.reserved_field_id(),
-            Some(crate::reserved_field_ids::FILE_NAME)
+            Some(FILE_NAME)
         );
 
         // Test from_str
@@ -5195,7 +5187,7 @@ mod tests {
     }
 
     #[test]
-    fn test_nested_metadata_columns_validation_struct() -> KernelResult<()> {
+    fn test_nested_metadata_columns_validation_struct() {
         // Test that metadata columns in nested structs are rejected
         let nested_field_with_metadata =
             StructField::create_metadata_column("nested_row_index", MetadataColumnSpec::RowIndex);
@@ -5216,11 +5208,10 @@ mod tests {
         ]);
 
         assert_result_error_with_message(result, "only allowed at the top level");
-        Ok(())
     }
 
     #[test]
-    fn test_nested_metadata_columns_validation_array() -> KernelResult<()> {
+    fn test_nested_metadata_columns_validation_array() {
         // Test that metadata columns in array element structs are rejected
         let nested_field_with_metadata =
             StructField::create_metadata_column("nested_row_index", MetadataColumnSpec::RowIndex);
@@ -5242,11 +5233,10 @@ mod tests {
         ]);
 
         assert_result_error_with_message(result, "only allowed at the top level");
-        Ok(())
     }
 
     #[test]
-    fn test_nested_metadata_columns_validation_map() -> KernelResult<()> {
+    fn test_nested_metadata_columns_validation_map() {
         // Test that metadata columns in map key structs or map value structs are rejected
         let nested_field_with_metadata =
             StructField::create_metadata_column("nested_row_index", MetadataColumnSpec::RowIndex);
@@ -5272,12 +5262,10 @@ mod tests {
 
             assert_result_error_with_message(result, "only allowed at the top level");
         }
-
-        Ok(())
     }
 
     #[test]
-    fn test_column_identifier_trait() -> KernelResult<()> {
+    fn test_column_identifier_trait() {
         let schema = schema! {
             nullable "regular_col": STRING,
             (StructField::create_metadata_column(
@@ -5298,7 +5286,6 @@ mod tests {
         // Test MetadataColumnSpec identifier
         assert!(schema.contains_metadata_column(&MetadataColumnSpec::RowIndex));
         assert!(!schema.contains_metadata_column(&MetadataColumnSpec::RowId));
-        Ok(())
     }
 
     #[test]
@@ -5449,7 +5436,7 @@ mod tests {
             not_null "s": (nested_struct.clone()),
             nullable "array_col": [ nullable (nested_struct.clone()) ],
             nullable "map_col": {
-                (nested_struct.clone()) => nullable (nested_struct.clone())
+                (nested_struct.clone()) => nullable (nested_struct)
             },
             nullable "a": LONG,
         };

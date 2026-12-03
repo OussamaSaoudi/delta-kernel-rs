@@ -48,7 +48,7 @@ async fn test_commit_info_defaults_to_empty_parameters_and_omitted_metrics(
             .build(&engine, Box::new(FileSystemCommitter::new()))?;
 
         // commit!
-        let _ = txn.commit(&engine)?;
+        txn.commit(&engine)?.unwrap_committed();
 
         let commit1 = store
             .get(&Path::from(format!(
@@ -140,7 +140,7 @@ async fn test_commit_info_action() -> Result<(), Box<dyn std::error::Error>> {
             .update_table(UpdateTableOperation::Write, "default engine", true)
             .build(&engine, Box::new(FileSystemCommitter::new()))?;
 
-        let _ = txn.commit(&engine)?;
+        txn.commit(&engine)?.unwrap_committed();
 
         let commit = store
             .get(&Path::from(format!(
@@ -205,7 +205,7 @@ async fn test_commit_info_with_operation_maps() -> Result<(), Box<dyn std::error
             },
         )?;
 
-        let _ = txn.commit(&engine)?;
+        txn.commit(&engine)?.unwrap_committed();
 
         let commit = store
             .get(&Path::from(format!(
@@ -263,7 +263,7 @@ async fn test_commit_info_with_empty_operation_map(
             },
         )?;
 
-        let _ = txn.commit(&engine)?;
+        txn.commit(&engine)?.unwrap_committed();
 
         let commit = store
             .get(&Path::from(format!(
@@ -376,7 +376,7 @@ async fn test_commit_info_merges_custom_fields_and_ignores_reserved_fields(
             },
         )?;
 
-        let _ = txn.commit(&engine)?;
+        txn.commit(&engine)?.unwrap_committed();
 
         let commit = store
             .get(&Path::from(format!(

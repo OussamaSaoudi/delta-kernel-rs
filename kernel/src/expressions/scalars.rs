@@ -623,12 +623,11 @@ impl Scalar {
 
     /// Attempts to add two scalars, returning None if they were incompatible.
     pub fn try_add(&self, other: &Scalar) -> Option<Scalar> {
-        use Scalar::*;
         let result = match (self, other) {
-            (Integer(a), Integer(b)) => Integer(a.checked_add(*b)?),
-            (Long(a), Long(b)) => Long(a.checked_add(*b)?),
-            (Short(a), Short(b)) => Short(a.checked_add(*b)?),
-            (Byte(a), Byte(b)) => Byte(a.checked_add(*b)?),
+            (Self::Integer(a), Self::Integer(b)) => Self::Integer(a.checked_add(*b)?),
+            (Self::Long(a), Self::Long(b)) => Self::Long(a.checked_add(*b)?),
+            (Self::Short(a), Self::Short(b)) => Self::Short(a.checked_add(*b)?),
+            (Self::Byte(a), Self::Byte(b)) => Self::Byte(a.checked_add(*b)?),
             _ => return None,
         };
         Some(result)
@@ -636,12 +635,11 @@ impl Scalar {
 
     /// Attempts to subtract two scalars, returning None if they were incompatible.
     pub fn try_sub(&self, other: &Scalar) -> Option<Scalar> {
-        use Scalar::*;
         let result = match (self, other) {
-            (Integer(a), Integer(b)) => Integer(a.checked_sub(*b)?),
-            (Long(a), Long(b)) => Long(a.checked_sub(*b)?),
-            (Short(a), Short(b)) => Short(a.checked_sub(*b)?),
-            (Byte(a), Byte(b)) => Byte(a.checked_sub(*b)?),
+            (Self::Integer(a), Self::Integer(b)) => Self::Integer(a.checked_sub(*b)?),
+            (Self::Long(a), Self::Long(b)) => Self::Long(a.checked_sub(*b)?),
+            (Self::Short(a), Self::Short(b)) => Self::Short(a.checked_sub(*b)?),
+            (Self::Byte(a), Self::Byte(b)) => Self::Byte(a.checked_sub(*b)?),
             _ => return None,
         };
         Some(result)
@@ -649,12 +647,11 @@ impl Scalar {
 
     /// Attempts to multiply two scalars, returning None if they were incompatible.
     pub fn try_mul(&self, other: &Scalar) -> Option<Scalar> {
-        use Scalar::*;
         let result = match (self, other) {
-            (Integer(a), Integer(b)) => Integer(a.checked_mul(*b)?),
-            (Long(a), Long(b)) => Long(a.checked_mul(*b)?),
-            (Short(a), Short(b)) => Short(a.checked_mul(*b)?),
-            (Byte(a), Byte(b)) => Byte(a.checked_mul(*b)?),
+            (Self::Integer(a), Self::Integer(b)) => Self::Integer(a.checked_mul(*b)?),
+            (Self::Long(a), Self::Long(b)) => Self::Long(a.checked_mul(*b)?),
+            (Self::Short(a), Self::Short(b)) => Self::Short(a.checked_mul(*b)?),
+            (Self::Byte(a), Self::Byte(b)) => Self::Byte(a.checked_mul(*b)?),
             _ => return None,
         };
         Some(result)
@@ -664,12 +661,11 @@ impl Scalar {
     /// incompatible, if `other` is zero, or on overflow. Only the integral types divide; a float or
     /// decimal operand is treated as incompatible.
     pub fn try_div(&self, other: &Scalar) -> Option<Scalar> {
-        use Scalar::*;
         let result = match (self, other) {
-            (Integer(a), Integer(b)) => Integer(a.checked_div(*b)?),
-            (Long(a), Long(b)) => Long(a.checked_div(*b)?),
-            (Short(a), Short(b)) => Short(a.checked_div(*b)?),
-            (Byte(a), Byte(b)) => Byte(a.checked_div(*b)?),
+            (Self::Integer(a), Self::Integer(b)) => Self::Integer(a.checked_div(*b)?),
+            (Self::Long(a), Self::Long(b)) => Self::Long(a.checked_div(*b)?),
+            (Self::Short(a), Self::Short(b)) => Self::Short(a.checked_div(*b)?),
+            (Self::Byte(a), Self::Byte(b)) => Self::Byte(a.checked_div(*b)?),
             _ => return None,
         };
         Some(result)
@@ -784,47 +780,50 @@ impl Scalar {
     /// NOTE: This implements SQL NULL semantics where NULL is incomparable to everything,
     /// including itself.
     pub fn logical_partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        use Scalar::*;
         match (self, other) {
             // NOTE: We intentionally do two match arms for each variant to avoid a catch-all, so
             // that new variants trigger compilation failures instead of being silently ignored.
-            (Integer(a), Integer(b)) => a.partial_cmp(b),
-            (Integer(_), _) => None,
-            (Long(a), Long(b)) => a.partial_cmp(b),
-            (Long(_), _) => None,
-            (Short(a), Short(b)) => a.partial_cmp(b),
-            (Short(_), _) => None,
-            (Byte(a), Byte(b)) => a.partial_cmp(b),
-            (Byte(_), _) => None,
-            (Float(a), Float(b)) => a.partial_cmp(b),
-            (Float(_), _) => None,
-            (Double(a), Double(b)) => a.partial_cmp(b),
-            (Double(_), _) => None,
-            (String(a), String(b)) => a.partial_cmp(b),
-            (String(_), _) => None,
-            (Boolean(a), Boolean(b)) => a.partial_cmp(b),
-            (Boolean(_), _) => None,
-            (Timestamp(a), Timestamp(b)) => a.partial_cmp(b),
-            (Timestamp(_), _) => None,
-            (TimestampNtz(a), TimestampNtz(b)) => a.partial_cmp(b),
-            (TimestampNtz(_), _) => None,
-            (IntervalYearMonth(a), IntervalYearMonth(b)) => a.months().partial_cmp(&b.months()),
-            (IntervalYearMonth(_), _) => None,
-            (IntervalDayTime(a), IntervalDayTime(b)) => a.micros().partial_cmp(&b.micros()),
-            (IntervalDayTime(_), _) => None,
-            (Date(a), Date(b)) => a.partial_cmp(b),
-            (Date(_), _) => None,
-            (Binary(a), Binary(b)) => a.partial_cmp(b),
-            (Binary(_), _) => None,
-            (Decimal(d1), Decimal(d2)) => (d1.ty() == d2.ty())
+            (Self::Integer(a), Self::Integer(b)) => a.partial_cmp(b),
+            (Self::Integer(_), _) => None,
+            (Self::Long(a), Self::Long(b)) => a.partial_cmp(b),
+            (Self::Long(_), _) => None,
+            (Self::Short(a), Self::Short(b)) => a.partial_cmp(b),
+            (Self::Short(_), _) => None,
+            (Self::Byte(a), Self::Byte(b)) => a.partial_cmp(b),
+            (Self::Byte(_), _) => None,
+            (Self::Float(a), Self::Float(b)) => a.partial_cmp(b),
+            (Self::Float(_), _) => None,
+            (Self::Double(a), Self::Double(b)) => a.partial_cmp(b),
+            (Self::Double(_), _) => None,
+            (Self::String(a), Self::String(b)) => a.partial_cmp(b),
+            (Self::String(_), _) => None,
+            (Self::Boolean(a), Self::Boolean(b)) => a.partial_cmp(b),
+            (Self::Boolean(_), _) => None,
+            (Self::Timestamp(a), Self::Timestamp(b)) => a.partial_cmp(b),
+            (Self::Timestamp(_), _) => None,
+            (Self::TimestampNtz(a), Self::TimestampNtz(b)) => a.partial_cmp(b),
+            (Self::TimestampNtz(_), _) => None,
+            (Self::IntervalYearMonth(a), Self::IntervalYearMonth(b)) => {
+                a.months().partial_cmp(&b.months())
+            }
+            (Self::IntervalYearMonth(_), _) => None,
+            (Self::IntervalDayTime(a), Self::IntervalDayTime(b)) => {
+                a.micros().partial_cmp(&b.micros())
+            }
+            (Self::IntervalDayTime(_), _) => None,
+            (Self::Date(a), Self::Date(b)) => a.partial_cmp(b),
+            (Self::Date(_), _) => None,
+            (Self::Binary(a), Self::Binary(b)) => a.partial_cmp(b),
+            (Self::Binary(_), _) => None,
+            (Self::Decimal(d1), Self::Decimal(d2)) => (d1.ty() == d2.ty())
                 .then(|| d1.bits().partial_cmp(&d2.bits()))
                 .flatten(),
-            (Decimal(_), _) => None,
+            (Self::Decimal(_), _) => None,
             // NOTE: NULL values are incomparable by definition (SQL NULL semantics)
-            (Null(_), _) => None,
-            (Struct(_), _) => None, // TODO: Support Struct?
-            (Array(_), _) => None,  // TODO: Support Array?
-            (Map(_), _) => None,    // TODO: Support Map?
+            (Self::Null(_), _) => None,
+            (Self::Struct(_), _) => None, // TODO: Support Struct?
+            (Self::Array(_), _) => None,  // TODO: Support Array?
+            (Self::Map(_), _) => None,    // TODO: Support Map?
         }
     }
 }
@@ -1052,24 +1051,22 @@ impl PrimitiveType {
     ///
     /// [partition value serialization]: https://github.com/delta-io/delta/blob/master/PROTOCOL.md#partition-value-serialization
     pub fn parse_scalar(&self, raw: &str) -> KernelResult<Scalar> {
-        use PrimitiveType::*;
-
         if raw.is_empty() {
             return Ok(Scalar::Null(self.data_type()));
         }
 
         match self {
-            String => Ok(Scalar::String(raw.to_string())),
-            Binary => Ok(Scalar::Binary(raw.to_string().into_bytes())),
-            Byte => self.parse_str_as_scalar(raw, Scalar::Byte),
-            Decimal(dtype) => Self::parse_decimal(raw, *dtype),
-            Short => self.parse_str_as_scalar(raw, Scalar::Short),
-            Integer => self.parse_str_as_scalar(raw, Scalar::Integer),
-            Long => self.parse_str_as_scalar(raw, Scalar::Long),
-            Float => self.parse_str_as_scalar(raw, Scalar::Float),
-            Double => self.parse_str_as_scalar(raw, Scalar::Double),
-            Void => Err(self.parse_error(raw)),
-            Boolean => {
+            Self::String => Ok(Scalar::String(raw.to_string())),
+            Self::Binary => Ok(Scalar::Binary(raw.to_string().into_bytes())),
+            Self::Byte => self.parse_str_as_scalar(raw, Scalar::Byte),
+            Self::Decimal(dtype) => Self::parse_decimal(raw, *dtype),
+            Self::Short => self.parse_str_as_scalar(raw, Scalar::Short),
+            Self::Integer => self.parse_str_as_scalar(raw, Scalar::Integer),
+            Self::Long => self.parse_str_as_scalar(raw, Scalar::Long),
+            Self::Float => self.parse_str_as_scalar(raw, Scalar::Float),
+            Self::Double => self.parse_str_as_scalar(raw, Scalar::Double),
+            Self::Void => Err(self.parse_error(raw)),
+            Self::Boolean => {
                 if raw.eq_ignore_ascii_case("true") {
                     Ok(Scalar::Boolean(true))
                 } else if raw.eq_ignore_ascii_case("false") {
@@ -1078,11 +1075,11 @@ impl PrimitiveType {
                     Err(self.parse_error(raw))
                 }
             }
-            Date => {
+            Self::Date => {
                 let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d")
                     .map_err(|_| self.parse_error(raw))?
                     .and_hms_opt(0, 0, 0)
-                    .ok_or(self.parse_error(raw))?;
+                    .ok_or_else(|| self.parse_error(raw))?;
                 let date = Utc.from_utc_datetime(&date);
                 let days = date.signed_duration_since(DateTime::UNIX_EPOCH).num_days() as i32;
                 Ok(Scalar::Date(days))
@@ -1091,10 +1088,10 @@ impl PrimitiveType {
             // epoch. The difference arises mostly in how they are to be handled on the engine
             // side - i.e. timestampNTZ is not adjusted to UTC, this is just so we can
             // (de-)serialize it as a date string.
-            TimestampNtz | Timestamp => {
+            Self::TimestampNtz | Self::Timestamp => {
                 let mut timestamp = NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%.f");
 
-                if timestamp.is_err() && *self == Timestamp {
+                if timestamp.is_err() && *self == Self::Timestamp {
                     // `%+` is chrono's relaxed ISO 8601 / RFC 3339 parser: unlike the stricter
                     // DateTime::parse_from_rfc3339, it also accepts a space or lowercase `t`
                     // separator and colon-less offsets (e.g. `+0530`).
@@ -1105,18 +1102,18 @@ impl PrimitiveType {
                 let micros = timestamp
                     .signed_duration_since(DateTime::UNIX_EPOCH)
                     .num_microseconds()
-                    .ok_or(self.parse_error(raw))?;
+                    .ok_or_else(|| self.parse_error(raw))?;
                 match self {
-                    Timestamp => Ok(Scalar::Timestamp(micros)),
-                    TimestampNtz => Ok(Scalar::TimestampNtz(micros)),
+                    Self::Timestamp => Ok(Scalar::Timestamp(micros)),
+                    Self::TimestampNtz => Ok(Scalar::TimestampNtz(micros)),
                     _ => unreachable!(),
                 }
             }
-            IntervalYearMonth(dtype) => parse_year_month_interval(raw, *dtype),
-            IntervalDayTime(dtype) => parse_day_time_interval(raw, *dtype),
+            Self::IntervalYearMonth(dtype) => parse_year_month_interval(raw, *dtype),
+            Self::IntervalDayTime(dtype) => parse_day_time_interval(raw, *dtype),
             // Kernel does not support parsing text into Geometry/Geography types yet.
             #[cfg(feature = "geo-type-in-dev")]
-            Geometry(_) | Geography(_) => Err(KernelError::Unsupported(format!(
+            Self::Geometry(_) | Self::Geography(_) => Err(KernelError::Unsupported(format!(
                 "parse_scalar is not supported for {self:?}"
             ))),
         }

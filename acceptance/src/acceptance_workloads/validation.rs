@@ -50,11 +50,10 @@ fn align_batch_to_schema(batch: RecordBatch, schema: SchemaRef) -> KernelResult<
         .fields()
         .iter()
         .map(|field| {
-            source_schema
-                .index_of(field.name())
-                .ok()
-                .map(|index| align_array(batch.column(index), field.data_type()))
-                .unwrap_or_else(|| missing_void_array(field, batch.num_rows()))
+            source_schema.index_of(field.name()).ok().map_or_else(
+                || missing_void_array(field, batch.num_rows()),
+                |index| align_array(batch.column(index), field.data_type()),
+            )
         })
         .try_collect()?;
     Ok(RecordBatch::try_new(schema, columns)?)
@@ -71,10 +70,10 @@ fn align_array(array: &ArrayRef, data_type: &DataType) -> KernelResult<ArrayRef>
         let columns = fields
             .iter()
             .map(|field| {
-                source
-                    .column_by_name(field.name())
-                    .map(|column| align_array(column, field.data_type()))
-                    .unwrap_or_else(|| missing_void_array(field, source.len()))
+                source.column_by_name(field.name()).map_or_else(
+                    || missing_void_array(field, source.len()),
+                    |column| align_array(column, field.data_type()),
+                )
             })
             .try_collect()?;
         return Ok(Arc::new(StructArray::try_new(
@@ -251,10 +250,8 @@ fn is_file_not_found_error(error: &KernelError) -> bool {
     match error {
         KernelError::FileNotFound(_) => true,
         KernelError::ObjectStore(error) => source_is_not_found(error),
-        KernelError::Arrow(delta_kernel::arrow::error::ArrowError::ExternalError(source)) => {
-            source_is_not_found(source.as_ref())
-        }
-        KernelError::Parquet(delta_kernel::parquet::errors::ParquetError::External(source)) => {
+        KernelError::Arrow(delta_kernel::arrow::error::ArrowError::ExternalError(source))
+        | KernelError::Parquet(delta_kernel::parquet::errors::ParquetError::External(source)) => {
             source_is_not_found(source.as_ref())
         }
         _ => false,
@@ -329,10 +326,9 @@ fn expected_error_matches(expected: &ExpectedError, actual: &KernelError) -> boo
             "DELTA_TIMESTAMP_EARLIER_THAN_COMMIT_RETENTION"
             | "DELTA_TIMESTAMP_GREATER_THAN_COMMIT",
             KernelError::LogHistory(_),
-        ) => true,
+        ) | ("FAILED_READ_FILE.NO_HINT", KernelError::DeletionVector(_)) => true,
         ("FAILED_READ_FILE.DBR_FILE_NOT_EXIST", error) => is_file_not_found_error(error),
         ("FAILED_READ_FILE.NO_HINT", error) if is_file_not_found_error(error) => true,
-        ("FAILED_READ_FILE.NO_HINT", KernelError::DeletionVector(_)) => true,
         ("FAILED_READ_FILE.NO_HINT", KernelError::InternalError(message)) => {
             message.starts_with("Unsupported deletion vector format option:")
         }
@@ -411,11 +407,7 @@ fn read_expected_data(expected_dir: &Path) -> KernelResult<RecordBatch, String> 
                 return None;
             }
 
-            if path.extension()?.to_str()? == "parquet" {
-                Some(path)
-            } else {
-                None
-            }
+            (path.extension()?.to_str()? == "parquet").then_some(path)
         })
         .collect_vec();
 
@@ -540,6 +532,7 @@ pub fn validate_snapshot(
 
 #[cfg(test)]
 mod tests {
+
     use delta_kernel::arrow::array::{ArrayRef, Int32Array, TimestampNanosecondArray};
     use delta_kernel::arrow::datatypes::{Field, Schema, TimeUnit};
     use delta_kernel_workloads::models::{ExpectedError, SnapshotExpected};

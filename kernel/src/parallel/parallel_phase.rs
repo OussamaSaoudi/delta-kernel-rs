@@ -194,7 +194,7 @@ mod tests {
 
     /// Creates a ScanLogReplayProcessor with a pre-populated HashMap.
     fn create_processor_with_seen_files(
-        engine: &dyn crate::Engine,
+        engine: &dyn Engine,
         seen_paths: &[&str],
     ) -> Result<ScanLogReplayProcessor> {
         let state_info = Arc::new(get_simple_state_info(test_schema(), vec![])?);
@@ -382,7 +382,7 @@ mod tests {
 
     /// Get expected file paths using the scan_metadata API (single-node approach).
     fn get_expected_paths(
-        engine: &dyn crate::Engine,
+        engine: &dyn Engine,
         snapshot: &SnapshotRef,
         predicate: Option<PredicateRef>,
     ) -> Result<Vec<String>> {
@@ -414,7 +414,6 @@ mod tests {
         let expected_paths = get_expected_paths(engine.as_ref(), &snapshot, predicate.clone())?;
 
         let scan = snapshot
-            .clone()
             .scan_builder()
             .fold_with(predicate, ScanBuilder::with_predicate)
             .build()?;
@@ -992,7 +991,7 @@ mod tests {
         let logging_test = LoggingTest::new();
 
         // Capture the dispatcher to share with spawned threads
-        let dispatcher = tracing::dispatcher::get_default(|d| d.clone());
+        let dispatcher = tracing::dispatcher::get_default(Clone::clone);
 
         verify_parallel_workflow(
             test_case.path,

@@ -40,6 +40,7 @@ pub(super) fn eval_prefix_sum(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::arrow::array::{ArrayRef, StringArray, StructArray};
     use crate::arrow::buffer::NullBuffer;
@@ -190,7 +191,7 @@ mod tests {
         let output = scoped
             .execute_op(Operation::QueryPlan(plan))?
             .into_data()?
-            .map(|data| data.try_into_record_batch())
+            .map(EngineDataArrowExt::try_into_record_batch)
             .collect::<KernelResult<Vec<_>>>()?;
         assert_eq!(output.len(), if split_batches { 2 } else { 1 });
         let offsets: Vec<_> = output

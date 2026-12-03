@@ -112,7 +112,7 @@ pub fn handle_descriptor(attr: TokenStream, item: TokenStream) -> TokenStream {
                 .into_compile_error()
                 .into();
         }
-        _ => {}
+        Fields::Named(_) | Fields::Unnamed(_) | Fields::Unit => {}
     };
 
     // Inject a single unconstructible member to produce a NZST

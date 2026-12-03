@@ -16,6 +16,7 @@
 //!
 //! [`LocalFileSystem`]: crate::object_store::local::LocalFileSystem
 
+use std::path::Component;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -28,7 +29,7 @@ use crate::engine::arrow_data::ArrowEngineData;
 use crate::object_store::local::LocalFileSystem;
 use crate::object_store::memory::InMemory;
 use crate::object_store::path::Path;
-use crate::object_store::{DynObjectStore, ObjectStoreExt as _};
+use crate::object_store::{DynObjectStore, ObjectStoreExt as _, PutMode, PutOptions};
 use crate::{
     Engine, EvaluationHandler, FileMeta, JsonHandler, KernelError, KernelResult,
     KernelResultIterator, ParquetHandler, PredicateRef, SchemaRef, StorageHandler,
@@ -201,7 +202,9 @@ pub(super) fn resolve_scope(
         .map_err(|e| KernelError::generic(format!("Failed to strip prefix: {e}")))?;
     let path = Path::from_iter(relative.components().filter_map(|c| match c {
         std::path::Component::Normal(s) => s.to_str().map(String::from),
-        _ => None,
+        Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::ParentDir => {
+            None
+        }
     }));
     let base_url = Url::from_directory_path(&prefix)
         .map_err(|()| KernelError::generic(format!("Could not URL-encode prefix {prefix:?}")))?;
@@ -240,10 +243,10 @@ pub(super) fn put_bytes(
     }
     let (store, _, object_path) = resolve_scope(default_store, location)?;
     let opts = if overwrite {
-        crate::object_store::PutOptions::default()
+        PutOptions::default()
     } else {
-        crate::object_store::PutOptions {
-            mode: crate::object_store::PutMode::Create,
+        PutOptions {
+            mode: PutMode::Create,
             ..Default::default()
         }
     };

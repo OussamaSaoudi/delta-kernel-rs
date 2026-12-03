@@ -1053,7 +1053,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    #[cfg(feature = "udt-in-dev")]
+    use crate::delta_types::FfiNullableStringMapEntry;
     use crate::error::FFIKernelError;
+    use crate::error::allocation::KernelErrorInfo;
     use crate::ffi_test_utils::{
         TEST_ERROR_ALLOCATORS, assert_extern_result_error_contains,
         assert_extern_result_error_with_message, ok_or_panic,
@@ -1080,7 +1083,7 @@ mod tests {
         );
         let mut metadata = TestMetadata::from([("parent", MetadataValue::String("kept".into()))]);
         let entries: Vec<_> = (0..if duplicate { 2 } else { 1 })
-            .map(|_| crate::delta_types::FfiNullableStringMapEntry {
+            .map(|_| FfiNullableStringMapEntry {
                 key: unsafe { KernelStringSlice::new_unsafe(key) },
                 value: None.into(),
             })
@@ -1192,7 +1195,7 @@ mod tests {
             ptr: invalid_bytes.as_ptr().cast(),
             len: 1,
         };
-        let entry = crate::delta_types::FfiNullableStringMapEntry {
+        let entry = FfiNullableStringMapEntry {
             key: if failure == 1 { invalid() } else { valid() },
             value: Some(if failure == 2 { invalid() } else { valid() }).into(),
         };
@@ -2858,7 +2861,7 @@ mod tests {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn ensure_map_err(
             _: *mut std::ffi::c_void,
-            info: *const crate::error::allocation::KernelErrorInfo,
+            info: *const KernelErrorInfo,
         ) -> *mut std::ffi::c_void {
             let msg = unsafe { (*info).message.try_to_string().unwrap() };
             assert_eq!(

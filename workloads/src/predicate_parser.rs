@@ -257,17 +257,22 @@ fn check_literal(
         _ => return Err(format!("Unsupported literal: {expr}").into()),
     };
 
-    // Local import to avoid conflict with Scalar::* variants (Long, Integer, etc.) used in tests
-    use PrimitiveType::*;
     match (expected_ty, value) {
-        (DataType::Primitive(Decimal(dtype)), PVal::Number(n, _)) => {
+        (DataType::Primitive(PrimitiveType::Decimal(dtype)), PVal::Number(n, _)) => {
             let sign = if is_negative { "-" } else { "" };
             let scalar = parse_decimal_literal(&format!("{sign}{n}"), dtype)?;
             Ok(lit(scalar))
         }
         // Numeric literals - only for numeric primitive types
         (
-            DataType::Primitive(prim @ (Byte | Short | Integer | Long | Float | Double)),
+            DataType::Primitive(
+                prim @ (PrimitiveType::Byte
+                | PrimitiveType::Short
+                | PrimitiveType::Integer
+                | PrimitiveType::Long
+                | PrimitiveType::Float
+                | PrimitiveType::Double),
+            ),
             PVal::Number(n, _),
         ) => {
             let raw = format!("{}{n}", if is_negative { "-" } else { "" });
@@ -281,11 +286,11 @@ fn check_literal(
         // SQL string literals are values, while parse_scalar follows partition serialization and
         // treats an empty string as null. Preserve empty strings in predicates.
         (
-            DataType::Primitive(String),
+            DataType::Primitive(PrimitiveType::String),
             PVal::SingleQuotedString(s) | PVal::DoubleQuotedString(s),
         ) => Ok(lit(Scalar::String(s.clone()))),
         (
-            DataType::Primitive(Binary),
+            DataType::Primitive(PrimitiveType::Binary),
             PVal::SingleQuotedString(s) | PVal::DoubleQuotedString(s),
         ) if s.is_empty() => Ok(lit(Scalar::Binary(Vec::new()))),
 
@@ -295,8 +300,8 @@ fn check_literal(
             Ok(lit(scalar))
         }
 
-        // Boolean literals
-        (DataType::Primitive(Boolean), PVal::Boolean(b)) => Ok(lit(*b)),
+        // PrimitiveType::Boolean literals
+        (DataType::Primitive(PrimitiveType::Boolean), PVal::Boolean(b)) => Ok(lit(*b)),
 
         // NULL can be any type
         (ty, PVal::Null) => Ok(null_lit(ty.clone())),
@@ -492,7 +497,7 @@ fn in_list_to_pred(
         .try_collect()?;
 
     // Check if any scalar is null to determine array nullability
-    let contains_null = scalars.iter().any(|s| s.is_null());
+    let contains_null = scalars.iter().any(Scalar::is_null);
     let array_data = ArrayData::try_new(ArrayType::new(col_ty, contains_null), scalars)?;
     let pred = KPred::binary(KPredOp::In, col_expr, lit(array_data));
     Ok(if negated { KPred::not(pred) } else { pred })
@@ -577,10 +582,7 @@ mod tests {
     // Helper to build an IN predicate: `col IN (scalars...)`
     fn in_list(col: impl Into<KExpr>, scalars: Vec<Scalar>) -> KPred {
         let col = col.into();
-        let element_type = scalars
-            .first()
-            .map(|s| s.data_type())
-            .unwrap_or(DataType::LONG);
+        let element_type = scalars.first().map_or(DataType::LONG, Scalar::data_type);
         let array = ArrayData::try_new(ArrayType::new(element_type, false), scalars).unwrap();
         KPred::binary(KPredOp::In, col, lit(Array(array)))
     }

@@ -546,7 +546,7 @@ async fn test_checkpoint_partition_values_parsed_with_column_mapping() -> delta_
     let snapshot = Snapshot::builder_for(table_root).build(engine.as_ref())?;
     let scan = snapshot.scan_builder().build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total_rows, 2);
 
     Ok(())
@@ -624,7 +624,7 @@ async fn test_scan_schema_evolved_table_with_checkpoint_predicate_on_new_column(
     let predicate = Arc::new(Predicate::from_expr(expr!(col("id") > 2i64)));
     let scan = snapshot.scan_builder().with_predicate(predicate).build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert!(total_rows > 0, "should return rows matching id > 2");
 
     // Scan with predicate on `age` (missing from checkpoint stats_parsed) should NOT panic.
@@ -633,7 +633,7 @@ async fn test_scan_schema_evolved_table_with_checkpoint_predicate_on_new_column(
     let predicate = Arc::new(Predicate::from_expr(expr!(col("age") > 30i64)));
     let scan = snapshot.scan_builder().with_predicate(predicate).build()?;
     let batches = read_scan(&scan, engine.clone())?;
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total_rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     // The predicate is used for data skipping only (not row-level filtering).
     // All 6 rows should be returned since data skipping cannot skip any files:
     // V1 data has no stats for `age`, and V3 data's age range includes values > 30.

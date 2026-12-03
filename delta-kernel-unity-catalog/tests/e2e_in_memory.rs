@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use delta_kernel::arrow::array::{ArrayRef, Int32Array, StringArray};
+use delta_kernel::arrow::array::{ArrayRef, Int32Array, RecordBatch, StringArray};
 use delta_kernel::commit_range::CommitRange;
+use delta_kernel::log_replay::FileActionKey;
 use delta_kernel::object_store::local::LocalFileSystem;
 use delta_kernel::path::LogPathFileType;
 use delta_kernel::schema::schema_ref;
@@ -162,7 +163,7 @@ async fn test_scan_returns_fixture_rows() -> Result<(), TestError> {
     let engine_dyn: Arc<dyn Engine> = Arc::new(engine);
     let batches = read_scan(&scan, engine_dyn)?;
 
-    let total: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let total: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(total, 200);
 
     let schema = batches
@@ -252,7 +253,7 @@ async fn test_snapshot_from_catalog_response_with_published_commits(
     let scan = snapshot.clone().scan_builder().build()?;
     let rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|b| b.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(rows, 200);
 
@@ -269,7 +270,7 @@ async fn test_snapshot_from_catalog_response_with_published_commits(
         .summary
         .live_adds
         .iter()
-        .map(|key| key.path())
+        .map(FileActionKey::path)
         .collect();
     added_paths.sort_unstable();
     let expected_paths = [
@@ -386,7 +387,6 @@ async fn test_insert_without_publish_hits_limit() -> Result<(), TestError> {
     // Next insert should fail with MaxUnpublishedCommitsExceeded
     let committer = Box::new(uc_committer(&update_table_client));
     let err = snapshot
-        .clone()
         .update_table(UpdateTableOperation::Write, "test-engine", true)
         .build(&engine, committer)?
         .commit(&engine)
@@ -509,7 +509,7 @@ async fn test_published_snapshot_reads_after_staged_files_are_deleted(
     let scan = published.clone().scan_builder().build()?;
     let rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|batch| batch.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(rows, 200);
     let (_, checkpointed) = published.checkpoint(engine.as_ref(), None)?;
@@ -607,7 +607,7 @@ async fn test_publish_retries_after_partial_copy_failure() -> Result<(), TestErr
     let scan = published.scan_builder().build()?;
     let rows: usize = read_scan(&scan, engine as Arc<dyn Engine>)?
         .iter()
-        .map(|batch| batch.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(rows, 200);
     Ok(())
@@ -667,7 +667,7 @@ async fn test_append_scan_back_and_incremental_read() -> Result<(), TestError> {
     let scan = snap_v0.clone().scan_builder().build()?;
     let v0_rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|b| b.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(v0_rows, 0);
 
@@ -690,7 +690,7 @@ async fn test_append_scan_back_and_incremental_read() -> Result<(), TestError> {
     assert_eq!(snap_v1.version(), 1);
     let scan = snap_v1.clone().scan_builder().build()?;
     let v1_batches = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?;
-    let v1_rows: usize = v1_batches.iter().map(|b| b.num_rows()).sum();
+    let v1_rows: usize = v1_batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(v1_rows, 3);
     let mut ids: Vec<i32> = v1_batches
         .iter()
@@ -728,7 +728,7 @@ async fn test_append_scan_back_and_incremental_read() -> Result<(), TestError> {
     let scan = snap_v2.clone().scan_builder().build()?;
     let v2_rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|b| b.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(v2_rows, 5);
 
@@ -737,7 +737,7 @@ async fn test_append_scan_back_and_incremental_read() -> Result<(), TestError> {
     let scan = published.scan_builder().build()?;
     let pub_rows: usize = read_scan(&scan, engine.clone() as Arc<dyn Engine>)?
         .iter()
-        .map(|b| b.num_rows())
+        .map(RecordBatch::num_rows)
         .sum();
     assert_eq!(pub_rows, 5);
     Ok(())

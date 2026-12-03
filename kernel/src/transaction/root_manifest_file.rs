@@ -435,9 +435,10 @@ mod tests {
     fn new_preserves_an_absolute_file_location() -> Result<()> {
         let engine = SyncEngine::in_memory();
         let schema = schema_ref! { nullable "id": INTEGER };
-        let _ = create_table("memory:///t/", schema, "test", true)
+        create_table("memory:///t/", schema, "test", true)
             .build(&engine, Box::new(FileSystemCommitter::new()))?
-            .commit(&engine)?;
+            .commit(&engine)?
+            .unwrap_committed();
         let snapshot = Snapshot::builder_for("memory:///t/").build(&engine)?;
 
         let file = manifest_file("s3://bucket/metadata/root-v1.parquet", 1024)?;
@@ -629,7 +630,7 @@ mod tests {
         ];
         let log_root = table_root.join("_delta_log/").map_err(KernelError::from)?;
         for (version, actions) in commits.iter().enumerate() {
-            let lines = actions.iter().map(|action| action.to_string()).join("\n");
+            let lines = actions.iter().map(ToString::to_string).join("\n");
             engine.storage_handler().put(
                 &log_root
                     .join(&format!("{version:020}.json"))

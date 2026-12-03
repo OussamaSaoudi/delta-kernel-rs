@@ -145,13 +145,12 @@ pub(crate) fn get_transform_expr(
     let mut patch = ExpressionStructPatchBuilder::new();
 
     for field_transform in transform_spec {
-        use FieldTransformSpec::*;
         patch = match field_transform {
-            StaticInsert { insert_after, expr } => {
+            FieldTransformSpec::StaticInsert { insert_after, expr } => {
                 apply_insert_after(patch, insert_after, expr.clone())
             }
-            StaticDrop { field_name } => patch.drop(field_name.clone()),
-            GenerateRowId {
+            FieldTransformSpec::StaticDrop { field_name } => patch.drop(field_name.clone()),
+            FieldTransformSpec::GenerateRowId {
                 field_name,
                 row_index_field_name,
             } => {
@@ -164,7 +163,7 @@ pub(crate) fn get_transform_expr(
                 ]));
                 patch.replace(field_name.clone(), expr)
             }
-            GenerateRowCommitVersion { field_name } => {
+            FieldTransformSpec::GenerateRowCommitVersion { field_name } => {
                 let default_row_commit_version = row_tracking_metadata
                     .default_row_commit_version
                     .ok_or_else(|| {
@@ -179,7 +178,7 @@ pub(crate) fn get_transform_expr(
                 )));
                 patch.replace(field_name.clone(), expr)
             }
-            MetadataDerivedColumn {
+            FieldTransformSpec::MetadataDerivedColumn {
                 field_index,
                 insert_after,
             } => {
@@ -192,7 +191,7 @@ pub(crate) fn get_transform_expr(
                 let partition_value = Arc::new(partition_value.into());
                 apply_insert_after(patch, insert_after, partition_value)
             }
-            DynamicColumn {
+            FieldTransformSpec::DynamicColumn {
                 field_index,
                 physical_name,
                 insert_after,
@@ -435,7 +434,7 @@ mod tests {
         let transform_spec = vec![
             FieldTransformSpec::StaticInsert {
                 insert_after: Some("col1".to_string()),
-                expr: expr.clone(),
+                expr: expr,
             },
             FieldTransformSpec::StaticDrop {
                 field_name: "col2".to_string(),
