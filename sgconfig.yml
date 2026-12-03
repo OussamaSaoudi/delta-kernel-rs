@@ -1,0 +1,4 @@
+ruleDirs:
+  - tools/kernel-lint/rules
+testConfigs:
+  - testDir: tools/kernel-lint/tests/policy
