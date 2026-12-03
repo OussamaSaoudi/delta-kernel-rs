@@ -233,6 +233,7 @@ jobs:
       group: ai-review-job-${{ needs.authorize.outputs.pr_number }}
       cancel-in-progress: true
     permissions:
+      actions: read
       checks: write
       contents: read
       issues: write
@@ -986,6 +987,7 @@ jobs:
               format_pr_metadata_and_description,
           )
           from review_scope import strip_stack_navigation
+          from lint_review import prepare_context, resolve_artifact
 
           review_marker = os.environ["REVIEW_MARKER"]
           review_base_sha = os.environ["REVIEW_BASE_SHA"]
@@ -1013,12 +1015,20 @@ jobs:
               f"PR description: {len(pr_description):,} characters after GitStack navigation cleanup."
           )
           full_diff = pathlib.Path("/tmp/pr_diff.txt").read_text(errors="replace")
-          review_diff, incremental_scope, incremental = select_review_diff(
+          review_diff, incremental_scope, incremental, comparison_base = select_review_diff(
               metadata=pr_metadata, history=history_document, full_diff=full_diff,
               review_base_sha=review_base_sha, trusted_bot_logins=trusted_bot_logins,
               force_full=os.environ.get("FORCE_FULL_REVIEW") == "true",
           )
           print(f"Review scope: {incremental_scope}")
+          lint_payload, lint_unavailable = resolve_artifact(
+              repository=os.environ["REPO"], metadata=pr_metadata
+          )
+          lint_context = prepare_context(
+              lint_payload, root=pathlib.Path.cwd(), head=pr_metadata["head"]["sha"],
+              review_base=comparison_base, stack_base=review_base_sha,
+              diff=review_diff, unavailable=lint_unavailable,
+          )
           pathlib.Path("/tmp/review_diff.txt").write_text(review_diff)
           pathlib.Path("/tmp/review_scope.json").write_text(
               json.dumps({"incremental": incremental})
@@ -1055,6 +1065,7 @@ jobs:
                   meta=pr_metadata, review_base_sha=review_base_sha,
                   body=pr_description, diff=review_diff,
                   review_history=prior_ai_review_text,
+                  lint_context=lint_context,
               ) + description_context,
               encoding="utf-8",
           )
@@ -1088,9 +1099,14 @@ jobs:
           edit files, read environment variables, or make network calls.
 
           Keep signal high. Before calling anything blocking, verify it is real
-          and present in the diff. Do not comment on style a linter already
-          catches, and do not restate the diff. "No blocking issues" is a fine
+          and present in the diff. Omit style enforced by required configured
+          checks for the affected code; advisory native candidates still need judgment.
+          Disclose unavailable, failed or incomplete advisory collection in the Summary,
+          even when no advisory finding is accepted.
+          Do not restate the diff. "No blocking issues" is a fine
           review.
+
+          {lint_context}
 
           {prior_ai_review_text}
 

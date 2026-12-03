@@ -91,16 +91,17 @@ toward silence), and write one orchestrator report with these sections:
    each with a scope rationale and an existing issue link when available. These are follow-ups,
    not required changes for this PR. Preserve validity, severity, and reviewer attribution.
 4. **Summary** -- one paragraph. Report in-scope and out-of-scope counts separately.
-Omit any empty section. Do NOT comment on style/formatting a linter catches,
-and do NOT restate the diff. "No blocking issues" is a fine review.
+Omit any empty section. Do NOT comment on style/formatting required configured linters enforce for the
+affected code, and do NOT restate the diff. "No blocking issues" is a fine review.
 
 Convention-only findings belong in **Non-blocking notes**, with the violated guidance rule cited.
 Keep only violations introduced or worsened by changes in the selected PR change patch. Omit
-issues already enforced by configured linters for the affected code. Merge convention findings by
+issues already enforced by required configured linters for the affected code. Merge convention findings by
 rule and publish at most three across the complete review, including inline comments. This overrides
 reviewer severity labels for convention-only findings. Concrete correctness, protocol, or safety
 defects keep their severity and the disprove process. Include any reported gap in reading required
-guidance in the Summary.
+guidance in the Summary. Also disclose unavailable, failed or incomplete advisory collection
+in the Summary, even when no advisory finding is accepted.
 
 Each finding must include:
 - a stable ID (`Blocker1`, `ShouldFix1`, `Nit1`, ...), with numbering starting at 1 per severity;

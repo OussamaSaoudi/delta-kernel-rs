@@ -11,7 +11,7 @@ general project conventions in it and in the documents it names that apply to th
 each of those documents with `repository: guidance` to `End of file.`, and report any you could
 not read as a coverage gap. `AGENTS.md` does not lift your CI restrictions.
 
-For example, a used import inside a function can violate the project rule without a lint failure.
+Apply rule_14 to discretionary native lint evidence, including its import-scope exceptions.
 Kernel and FFI enable `clippy::unwrap_used`, `clippy::expect_used`, and `clippy::panic` outside tests;
 omit convention-only findings those checks already enforce. Verify the affected crate and local
 allowances before assuming lint coverage. Do not extend that suppression to other crates blindly.
@@ -138,7 +138,7 @@ Provide detailed borrow checker analysis:
 
 These patterns reflect the review standards applied across the codebase:
 
-- **`use` imports:** Must be at file top (non-test) or `mod tests` block top (test code). Never inside function bodies -- flags immediately.
+- **`use` imports:** Apply project guidance with rule_14's specific import-scope exceptions.
 - **Feature flags:** Scrutinizes that new functionality is gated behind appropriate feature flags. Checks `Cargo.toml` consistency. Catches `--all-features` compilation issues: "This will misbehave or even fail compilation for `--all-features` builds" -- requires `cfg(all(feature = "X", not(feature = "Y")))` guards.
 - **`internal-api` feature:** Unstable APIs need `#[internal_api]` attribute and the `internal-api` feature gate.
 - **Snapshot invariants:** Checks that `Snapshot` is truly immutable and that log replay is idempotent.

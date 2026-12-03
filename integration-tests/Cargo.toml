@@ -7,3 +7,10 @@ edition = "2024"
 
 [dependencies]
 delta_kernel = { path = "../kernel", features = ["arrow-conversion"] }
+
+[lints.clippy]
+manual_let_else = "warn"
+redundant_else = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+collapsible_else_if = "warn"

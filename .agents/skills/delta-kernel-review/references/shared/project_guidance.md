@@ -11,4 +11,5 @@ kind of change.
 - A convention-only finding reports a broken project rule and no correctness, protocol, or safety
   defect. It must cite the rule and concern a change visible in your task's diff. It is
   non-blocking, even where these instructions list a higher severity for it. Omit what a
-  configured linter already enforces for that code.
+  required configured linter already enforces for that code. Review-only native candidates
+  need the existing discretionary review rather than automatic suppression.

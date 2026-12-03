@@ -90,13 +90,13 @@ class IncrementalReviewTest(unittest.TestCase):
         )
 
     def assertFull(self, document=None):
-        diff, reason, incremental = self.select(document)
+        diff, reason, incremental, comparison_base = self.select(document)
         self.assertEqual(diff, "complete PR diff")
         self.assertFalse(incremental)
         self.assertIn("Full PR review", reason)
 
     def test_verified_ancestor_uses_incremental_range(self):
-        diff, scope, incremental = self.select()
+        diff, scope, incremental, comparison_base = self.select()
         self.assertTrue(incremental)
         self.assertEqual(diff, "incremental diff")
         self.assertIn(OLD + ".." + HEAD, scope)
@@ -104,7 +104,7 @@ class IncrementalReviewTest(unittest.TestCase):
 
     def test_same_head_reviews_description_without_comparison(self):
         self.metadata["head"]["sha"] = OLD
-        diff, scope, incremental = self.select()
+        diff, scope, incremental, comparison_base = self.select()
         self.assertEqual(diff, "")
         self.assertTrue(incremental)
         self.assertIn("description", scope)
@@ -205,7 +205,7 @@ class IncrementalReviewTest(unittest.TestCase):
 
     def test_explicit_full_review_overrides_even_unchanged_head(self):
         self.metadata["head"]["sha"] = OLD
-        diff, reason, incremental = select_review_diff(
+        diff, reason, incremental, comparison_base = select_review_diff(
             metadata=self.metadata,
             history=history(),
             full_diff="whole PR",
@@ -281,7 +281,7 @@ class IncrementalReviewTest(unittest.TestCase):
 
     def test_effective_stack_base_controls_incremental_selection(self):
         self.metadata["base"]["sha"] = "d" * 40
-        diff, _, incremental = select_review_diff(
+        diff, _, incremental, comparison_base = select_review_diff(
             metadata=self.metadata, history=history(), full_diff="complete PR diff",
             review_base_sha=BASE, compare=self.compare,
         )
@@ -375,6 +375,28 @@ class IncrementalReviewTest(unittest.TestCase):
     def test_invalid_revision_is_rejected(self):
         with self.assertRaises(ValueError):
             revision_marker("main", HEAD)
+
+
+class ComparisonIdentityTest(unittest.TestCase):
+    def test_selected_comparison_identity_covers_full_incremental_and_same_head(self):
+        # GIVEN: A trusted previous review and an independently verified linear update.
+        def compare(repository, base, head, diff):
+            if diff:
+                return "+small change"
+            return {"status": "ahead", "merge_base_commit": {"sha": OLD},
+                    "base_commit": {"sha": OLD}, "files": [{"filename": "a.rs"}],
+                    "total_commits": 1, "commits": [{"parents": [{"sha": OLD}]}]}
+        for force, head, expected in [(True, HEAD, BASE), (False, HEAD, OLD),
+                                      (False, OLD, OLD)]:
+            with self.subTest(force_full=force, head=head):
+                # WHEN: The existing public selector chooses the actual review patch.
+                selected = select_review_diff(
+                    metadata={"base": {"sha": BASE, "repo": {"full_name": "owner/kernel"}},
+                              "head": {"sha": head}},
+                    history=history(), full_diff="whole PR", force_full=force, compare=compare,
+                )
+                # THEN: Consumers receive the real comparison base, including an empty rereview.
+                self.assertEqual(selected[3], expected)
 
 
 if __name__ == "__main__":

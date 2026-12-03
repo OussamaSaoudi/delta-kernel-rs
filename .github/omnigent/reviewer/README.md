@@ -596,7 +596,7 @@ would otherwise add `AGENTS.md` files between its working directory and the repo
 every session it starts, so the workflow sets `project_doc_max_bytes = 0` in the Codex configuration.
 
 A convention-only finding must cite a rule, concern a change visible in the diff, and omit issues
-that configured linters enforce. The orchestrator merges these findings by rule and publishes at
+that required configured linters enforce. The orchestrator merges these findings by rule and publishes at
 most three, as non-blocking notes.
 
 ## Running a reviewer locally
@@ -708,3 +708,45 @@ every session. The reviewers run inside the checkout, so each Codex reviewer wou
 a second time. Setting `project_doc_max_bytes = 0` leaves the dispatch hook as the only automatic
 inclusion, so `config.yaml` decides which task messages receive the file. Reviewers can still
 request guidance through source tools.
+
+## Advisory native lint evidence
+
+Eligible AI reviews collect optional native evidence before starting the existing source-only
+reviewers. The PR-only `lint-review.yml` workflow compiles the exact PR head with read-only
+permissions and no persisted checkout credentials, review secrets or cache writes. It does not
+trigger paid model reviews. Required Cargo/CI checks keep their existing behavior.
+
+The small `clippy-review.json` selection owns the two advisory Clippy IDs, broad compilation
+profile and review-only nesting threshold. The collector overlays a temporary Clippy configuration;
+ordinary Cargo lint settings stay unchanged. From a clean checkout, reproduce collection with:
+
+```bash
+python3 .github/omnigent/lint_review.py collect --root . \
+  --head "$(git rev-parse HEAD)" --event-base "$(git rev-parse HEAD^)" \
+  --output /tmp/clippy-review.json
+```
+
+Inspect the result's `status`: the command writes failed/incomplete results as data, so a zero
+process exit alone does not mean compilation succeeded. Native `allow`/`expect` remain effective.
+The result names the actual toolchain, configuration and package/feature/target profile. It makes
+no claim about other cfg/platform combinations or formatter measurements.
+
+Trusted review preparation waits at most ten minutes for the known producer workflow's matching
+repository, PR head repository/branch/SHA and current run attempt. Some fork runs omit GitHub's
+PR-link array; independent identity checks remain mandatory. Only one bounded JSON archive member
+is read, never extracted or executed. Native output remains untrusted data.
+
+The artifact budget is 2 MiB/1,000 native records. After validating identity/configuration and
+filtering against the actual selected full/incremental change, preparation deduplicates matching
+spans and caps context at 64 KiB. Any truncation is explicitly incomplete. Producer event base,
+trusted stack base and actual selected comparison base are distinct. Missing, stale, malformed,
+failed or cancelled evidence stays a visible coverage gap while ordinary review continues; gaps
+are disclosed in its Summary. Both maintainer tasks and the orchestrator receive the same section.
+
+Generic numbered Rule 14 governs discretionary acceptance across admitted native engines. It
+requires useful source improvements, import-aware LOC comparisons and preserved semantics.
+It does not activate future Dylint/AST candidates. Accepted convention notes remain nonblocking,
+changed-code-only and within the existing shared three-note cap.
+
+Native collector controls run with `KERNEL_CLIPPY_NATIVE_TESTS=1` when Rust/Clippy are installed;
+the normal reviewer tests cover artifact validation, scope, bounds and prepared workflow delivery.

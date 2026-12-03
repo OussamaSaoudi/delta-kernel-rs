@@ -90,5 +90,72 @@ class ReviewPromptTest(unittest.TestCase):
                     self.assertFalse((root / "should-not-exist").exists())
 
 
+    def test_workflow_delivers_exact_selected_comparison_and_one_evidence_section(self):
+        # GIVEN: The actual workflow preparation block and a bounded native result.
+        import json
+        import re
+        from unittest import mock
+        repository = Path(__file__).resolve().parents[3]
+        sys.path.insert(0, str(repository / ".github/omnigent"))
+        self.addCleanup(sys.path.remove, str(repository / ".github/omnigent"))
+        import lint_review
+        import review_incremental
+        workflow = yaml.safe_load((repository / ".github/workflows/ai-review.yml").read_text())
+        context = next(step for step in workflow["jobs"]["review"]["steps"]
+                       if step.get("id") == "context")
+        code = re.search(r"python3 -u <<'PYEOF'\n(.*?)\nPYEOF", context["run"], re.S)[1]
+        selection, _, identity = lint_review.configuration(repository)
+        head, stack_base = "a" * 40, "c" * 40
+        metadata = {"number": 7, "title": "Small change", "body": "",
+                    "head": {"sha": head, "ref": "feature",
+                             "repo": {"full_name": "contributor/kernel"}},
+                    "base": {"sha": "b" * 40, "ref": "main",
+                             "repo": {"full_name": "owner/kernel"}}}
+        payload = json.dumps({
+            "schema": 1, "engine": "clippy", "head": head,
+            "producer_event_base": "b" * 40, "configuration": identity,
+            "profile": selection["profile"], "toolchain": "rustc 1.100",
+            "clippy": "clippy 0.1.100", "status": "complete", "detail": "",
+            "diagnostics": [{"code": {"code": "clippy::excessive_nesting"},
+                             "message": "NATIVE_CANDIDATE", "spans": [{
+                                 "file_name": "example.rs", "line_start": 1,
+                                 "line_end": 20, "is_primary": True}]}],
+        }).encode()
+        diff = ("diff --git a/example.rs b/example.rs\n--- a/example.rs\n+++ b/example.rs\n"
+                "@@ -10 +10 @@\n-old\n+new\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guidance = root / "guidance"
+            guidance.mkdir()
+            (guidance / "AGENTS.md").write_text("# Trusted guidance\n")
+            for name, value in [("pr_meta.json", metadata), ("pr_history.json", {}),
+                                ("pr_review_comments.json", [])]:
+                (root / name).write_text(json.dumps(value))
+            (root / "pr_diff.txt").write_text(diff)
+            environment = {"REVIEW_MARKER": "f" * 32, "REVIEW_BASE_SHA": stack_base,
+                           "GUIDANCE_SOURCE_ROOT": str(guidance), "GITHUB_SHA": "e" * 40,
+                           "REPO": "owner/kernel"}
+            for incremental, comparison, selected in [
+                (False, stack_base, diff), (True, "d" * 40, diff), (True, head, "")
+            ]:
+                with self.subTest(incremental=incremental, comparison=comparison):
+                    # WHEN: Full, incremental and unchanged-head preparation use the same seam.
+                    with mock.patch.dict(os.environ, environment), \
+                         mock.patch.object(lint_review, "resolve_artifact",
+                                           return_value=(payload, ""), autospec=True), \
+                         mock.patch.object(review_incremental, "select_review_diff",
+                                           return_value=(selected, "Selected scope", incremental,
+                                                         comparison), autospec=True):
+                        exec(compile(code.replace("/tmp/", str(root) + "/"),
+                                     "workflow-review-context", "exec"), {})
+                    # THEN: Both destinations contain one section with the actual range identity.
+                    for output in ("child_task_pr_data.md", "orchestrator_task.md"):
+                        text = (root / output).read_text()
+                        self.assertEqual(text.count("## Advisory native lint evidence"), 1)
+                        self.assertIn('"selected_review_base": "' + comparison, text)
+                        self.assertIn('"stack_base": "' + stack_base, text)
+                        self.assertEqual(text.count("NATIVE_CANDIDATE"), int(bool(selected)))
+
+
 if __name__ == "__main__":
     unittest.main()

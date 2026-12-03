@@ -69,6 +69,7 @@ def build_pr_data(
     body: str,
     diff: str,
     review_history: str,
+    lint_context: str = "",
 ) -> str:
     """Return the task section that carries PR data prepared by the workflow."""
     return (
@@ -77,6 +78,7 @@ def build_pr_data(
         f"{review_history}\n\n"
         f"{format_pr_metadata_and_description(meta, body, review_base_sha=review_base_sha)}\n\n"
         f"{format_pr_diff(diff)}\n"
+        f"{lint_context}"
     )
 
 

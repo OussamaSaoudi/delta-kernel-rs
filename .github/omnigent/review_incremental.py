@@ -91,8 +91,8 @@ def select_review_diff(
     trusted_bot_logins: Collection[str] = DEFAULT_TRUSTED_BOT_LOGINS,
     force_full: bool = False,
     compare: Callable[[str, str, str, bool], Any] | None = None,
-) -> tuple[str, str, bool]:
-    """Return diff, scope explanation, and whether the range is incremental.
+) -> tuple[str, str, bool, str]:
+    """Return diff, scope explanation, incremental status, and the actual comparison base.
 
     Fall back to a full review on uncertainty.
 
@@ -107,8 +107,8 @@ def select_review_diff(
     if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository):
         raise ValueError("invalid PR repository")
 
-    def full(reason: str) -> tuple[str, str, bool]:
-        return full_diff, f"Full PR review ({base}...{head}): {reason}.", False
+    def full(reason: str) -> tuple[str, str, bool, str]:
+        return full_diff, f"Full PR review ({base}...{head}): {reason}.", False, base
 
     if force_full:
         return full("explicit full review requested")
@@ -126,6 +126,7 @@ def select_review_diff(
                 "description for material inaccuracies; do not rediscover unchanged code issues."
             ),
             True,
+            head,
         )
     fetch = compare or _compare
     try:
@@ -174,6 +175,7 @@ def select_review_diff(
             "that also belong to the complete PR diff can be posted inline."
         ),
         True,
+        previous_head,
     )
 
 

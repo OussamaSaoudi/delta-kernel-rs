@@ -34,3 +34,10 @@ repository = "https://github.com/delta-io/delta-kernel-rs"
 readme = "README.md"
 rust-version = "1.95"
 version = "0.30.1"
+
+[workspace.lints.clippy]
+manual_let_else = "warn"
+redundant_else = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+collapsible_else_if = "warn"

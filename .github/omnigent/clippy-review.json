@@ -1,0 +1,5 @@
+{
+  "lints": ["clippy::redundant_closure_for_method_calls", "clippy::excessive_nesting"],
+  "excessive_nesting_threshold": 5,
+  "profile": ["--locked", "--workspace", "--benches", "--tests", "--all-features"]
+}
