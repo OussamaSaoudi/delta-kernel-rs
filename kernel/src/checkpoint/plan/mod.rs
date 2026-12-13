@@ -1,20 +1,21 @@
 //! Single-part checkpoint reconstruction using shared metadata planning and action replay.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use url::Url;
 
-use super::{CheckpointWriter, SelectedCheckpointType};
+use super::{CheckpointInfo, CheckpointWriter, SelectedCheckpointType};
 use crate::action_reconciliation::RetentionCalculator as _;
 use crate::action_reconciliation::plan::action_set::ActionSet;
 use crate::action_reconciliation::plan::{MetadataPlanner, VERSION};
 use crate::actions::{Metadata, Protocol};
-use crate::expressions::{Expression as Expr, Predicate, col, column_name, lit};
+use crate::expressions::{Expression as Expr, Predicate, TryFromStructRows, col, column_name, lit};
 use crate::last_checkpoint_hint::LastCheckpointHint;
 use crate::metrics::{
     CheckpointHintWriteMetrics, CheckpointWriteMetrics, DeclarativeCheckpointHintWriteOutcome,
-    DeclarativeCheckpointWriteOutcome, DeclarativeCheckpointWriteReport, MetricContext, MetricId,
-    emit_declarative_checkpoint_write_completed,
+    DeclarativeCheckpointWriteOutcome, DeclarativeCheckpointWriteReport, MetadataPlanningReport,
+    MetricContext, MetricId, emit_declarative_checkpoint_write_completed,
 };
 use crate::plans::ir::nodes::{Agg, StatsAgg, WriteParquet};
 use crate::plans::{IoOperation, Operation, Plan, PlanBuilder, PlanExecutor, PlanExecutorExt};
@@ -32,6 +33,8 @@ const NUM_ACTIONS: &str = "numActions";
 const NUM_ADDS: &str = "numOfAddFiles";
 const NUM_PROTOCOLS: &str = "numProtocols";
 const NUM_METADATA: &str = "numMetadata";
+
+mod v2;
 
 impl CheckpointWriter {
     /// Writes and validates a V1 checkpoint, then atomically publishes its `_last_checkpoint` hint
@@ -53,22 +56,29 @@ impl CheckpointWriter {
     pub fn write_declarative_checkpoint(&self, engine: &dyn Engine) -> Result<()> {
         self.with_declarative_checkpoint_write_report(|report| {
             let executor = engine.require_plan_executor()?;
-            if !self.schema_context.is_v2
-                && let Some(checkpoint) =
-                    self.snapshot.log_segment().listed.checkpoint_parts.first()
-                && checkpoint.version == self.snapshot.version()
-            {
-                report.outcome = DeclarativeCheckpointWriteOutcome::FileAlreadyExists;
-                return Err(KernelError::FileAlreadyExists(
-                    checkpoint.location.location.to_string(),
-                )
-                .into());
+            if !self.schema_context.is_v2 {
+                self.ensure_version_not_checkpointed(report)?;
             }
             let (plan, checkpoint_schema) = self.checkpoint_plan(engine, report)?;
             let result = Self::execute_checkpoint_plan(executor.as_ref(), plan, report)?;
             let statistics = self.validate_checkpoint_result(result, report)?;
             self.write_checkpoint_hint(executor.as_ref(), statistics, checkpoint_schema, report)
         })
+    }
+
+    fn ensure_version_not_checkpointed(
+        &self,
+        report: &mut DeclarativeCheckpointWriteReport,
+    ) -> KernelResult<()> {
+        if let Some(checkpoint) = self.snapshot.log_segment().listed.checkpoint_parts.first()
+            && checkpoint.version == self.snapshot.version()
+        {
+            report.outcome = DeclarativeCheckpointWriteOutcome::FileAlreadyExists;
+            return Err(KernelError::FileAlreadyExists(
+                checkpoint.location.location.to_string(),
+            ));
+        }
+        Ok(())
     }
 
     /// Builds the rows for a single-part V1 checkpoint.
@@ -123,29 +133,11 @@ impl CheckpointWriter {
         let result = (|| {
             let actions = self.checkpoint_actions(engine, report)?;
             let checkpoint_schema = actions.schema().clone();
-            let write = WriteParquet::new(checkpoint_schema.clone(), self.checkpoint_path()?)
-                .with_stats_agg([
-                    StatsAgg::new(NUM_ACTIONS, Agg::count_star()),
-                    StatsAgg::new(NUM_ADDS, Agg::count(column_name!("add"))),
-                    StatsAgg::new("protocol", Agg::first_non_null(column_name!("protocol"))),
-                    StatsAgg::new("metaData", Agg::first_non_null(column_name!("metaData"))),
-                    StatsAgg::new(NUM_PROTOCOLS, Agg::count(column_name!("protocol"))),
-                    StatsAgg::new(NUM_METADATA, Agg::count(column_name!("metaData"))),
-                ]);
-            let written = PlanBuilder::write_parquet([actions], write)?;
-            let plan = written
-                .project(
-                    Expr::struct_from([
-                        Expr::struct_from([col!(NUM_ACTIONS), col!("size"), col!(NUM_ADDS)]),
-                        Expr::struct_from([col!("location"), col!("size"), col!("last_modified")]),
-                        col!("protocol"),
-                        col!("metaData"),
-                        col!(NUM_PROTOCOLS),
-                        col!(NUM_METADATA),
-                    ]),
-                    CheckpointResult::schema_ref().clone(),
-                )?
-                .build()?;
+            let plan = write_checkpoint_plan(
+                [actions],
+                checkpoint_schema.clone(),
+                self.checkpoint_path()?,
+            )?;
             report.planning.num_plan_nodes = plan.nodes.len() as u64;
             Ok((plan, checkpoint_schema))
         })();
@@ -153,15 +145,15 @@ impl CheckpointWriter {
         result
     }
 
-    fn execute_checkpoint_plan(
+    fn execute_checkpoint_plan<T: TryFromStructRows>(
         executor: &dyn PlanExecutor,
         plan: Plan,
         report: &mut DeclarativeCheckpointWriteReport,
-    ) -> KernelResult<CheckpointResult> {
+    ) -> KernelResult<T> {
         report.outcome = DeclarativeCheckpointWriteOutcome::ExecutionError;
         let stage = Instant::now();
         let result = executor.execute_plan_into(plan);
-        report.execution_duration_ns = elapsed_ns(stage);
+        report.execution_duration_ns += elapsed_ns(stage);
         if let Err(error) = &result
             && matches!(error.without_backtrace(), KernelError::FileAlreadyExists(_))
         {
@@ -235,30 +227,62 @@ impl CheckpointWriter {
                 "This plan requires a V1 checkpoint writer",
             ));
         }
-        let checkpoint_info =
-            if let Some(resolved) = self.snapshot.checkpoint_info_with_metrics(engine) {
-                report.planning.input_checkpoint = Some(resolved.metrics);
-                Some(resolved.result?)
-            } else {
-                None
-            };
+        let checkpoint_info = self.resolve_checkpoint_info(engine, report)?;
         let mut planner = self
             .metadata_planner(ActionSet::ALL)?
             .with_checkpoint_info(checkpoint_info);
         let result = planner.replay();
-        let metrics = planner.report();
-        report.planning.total_json_bytes = metrics.total_json_bytes;
-        report.planning.total_parquet_bytes = metrics.total_parquet_bytes;
-        report.planning.commit_start_version = metrics.commit_start_version;
-        report.planning.commit_end_version = metrics.commit_end_version;
+        Self::record_replay(planner.report(), report);
         result?
             // Retention follows replay so expired removes and deleted domains still
             // suppress older state.
             .filter(Predicate::and(
                 file_retention_predicate(self.deleted_file_retention_timestamp()?),
-                non_content_retention_predicate(self.get_transaction_expiration_timestamp()?),
+                non_content_retention_predicate(
+                    self.get_transaction_expiration_timestamp()?,
+                    /* retain_undated_txns */ false,
+                ),
             ))?
             .project_patch(checkpoint_file_projection)
+    }
+
+    fn resolve_checkpoint_info(
+        &self,
+        engine: &dyn Engine,
+        report: &mut DeclarativeCheckpointWriteReport,
+    ) -> KernelResult<Option<Arc<CheckpointInfo>>> {
+        let Some(resolved) = self.snapshot.checkpoint_info_with_metrics(engine) else {
+            return Ok(None);
+        };
+        report.planning.input_checkpoint = Some(resolved.metrics);
+        resolved.result.map(Some)
+    }
+
+    fn record_replay(
+        metrics: MetadataPlanningReport,
+        report: &mut DeclarativeCheckpointWriteReport,
+    ) {
+        let planning = &mut report.planning;
+        planning.total_json_bytes = planning
+            .total_json_bytes
+            .saturating_add(metrics.total_json_bytes);
+        planning.total_parquet_bytes = planning
+            .total_parquet_bytes
+            .saturating_add(metrics.total_parquet_bytes);
+        if let Some(start) = metrics.commit_start_version {
+            planning.commit_start_version = Some(
+                planning
+                    .commit_start_version
+                    .map_or(start, |previous| previous.min(start)),
+            );
+        }
+        if let Some(end) = metrics.commit_end_version {
+            planning.commit_end_version = Some(
+                planning
+                    .commit_end_version
+                    .map_or(end, |previous| previous.max(end)),
+            );
+        }
     }
 
     /// Configures metadata replay using this writer's output representations and schemas.
@@ -303,6 +327,46 @@ impl CheckpointWriter {
                 ),
         )
     }
+}
+
+fn write_checkpoint_plan(
+    inputs: impl IntoIterator<Item = PlanBuilder>,
+    schema: SchemaRef,
+    path: Url,
+) -> KernelResult<Plan> {
+    let write = WriteParquet::new(schema.clone(), path).with_stats_agg(
+        [
+            StatsAgg::new(NUM_ACTIONS, Agg::count_star()),
+            StatsAgg::new("protocol", Agg::first_non_null(column_name!("protocol"))),
+            StatsAgg::new("metaData", Agg::first_non_null(column_name!("metaData"))),
+            StatsAgg::new(NUM_PROTOCOLS, Agg::count(column_name!("protocol"))),
+            StatsAgg::new(NUM_METADATA, Agg::count(column_name!("metaData"))),
+        ]
+        .into_iter()
+        .chain(
+            schema
+                .contains("add")
+                .then(|| StatsAgg::new(NUM_ADDS, Agg::count(column_name!("add")))),
+        ),
+    );
+    let add_count = if schema.contains("add") {
+        col!(NUM_ADDS)
+    } else {
+        lit(0i64)
+    };
+    PlanBuilder::write_parquet(inputs, write)?
+        .project(
+            Expr::struct_from([
+                Expr::struct_from([col!(NUM_ACTIONS), col!("size"), add_count]),
+                Expr::struct_from([col!("location"), col!("size"), col!("last_modified")]),
+                col!("protocol"),
+                col!("metaData"),
+                col!(NUM_PROTOCOLS),
+                col!(NUM_METADATA),
+            ]),
+            CheckpointResult::schema_ref().clone(),
+        )?
+        .build()
 }
 
 #[derive(Debug, delta_kernel_derive::ToSchema, delta_kernel_derive::TryFromStructData)]
@@ -456,12 +520,20 @@ fn file_retention_predicate(file_cutoff: i64) -> Predicate {
     )
 }
 
-fn non_content_retention_predicate(txn_cutoff: Option<i64>) -> Predicate {
+fn non_content_retention_predicate(
+    txn_cutoff: Option<i64>,
+    retain_undated_txns: bool,
+) -> Predicate {
     let txn_retained = match txn_cutoff {
-        // Replay has already suppressed older versions; missing lastUpdated expires with retention.
         Some(cutoff) => Predicate::or(
             col!("txn.appId").is_null(),
-            col!("txn.lastUpdated").gt(lit(cutoff)),
+            Predicate::or(
+                col!("txn.lastUpdated").gt(lit(cutoff)),
+                Predicate::and(
+                    Predicate::literal(retain_undated_txns),
+                    col!("txn.lastUpdated").is_null(),
+                ),
+            ),
         ),
         None => Predicate::TRUE,
     };
