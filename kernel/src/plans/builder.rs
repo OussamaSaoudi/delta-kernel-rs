@@ -353,8 +353,10 @@ impl PlanBuilder {
     }
 
     /// Writes engine-sized Parquet files with file metadata and per-file statistics.
-    /// Requires at least one present input. Inputs that execute zero rows produce no files or
-    /// output rows, while [`Self::write_parquet`] requires input rows.
+    /// Requires at least one present input unless [`WriteMultiParquetFiles::emit_empty_file`]
+    /// is set. With this setting, globally empty input (including all absent inputs) produces
+    /// one zero-row file and its descriptor. Otherwise, inputs that execute zero rows produce
+    /// no files or output rows, while [`Self::write_parquet`] requires input rows.
     /// The write schema must match every input column, with metadata as in
     /// [`Self::write_parquet`]. See [`WriteMultiParquetFiles`] for naming and execution
     /// requirements.
@@ -368,18 +370,25 @@ impl PlanBuilder {
             ));
         }
         let inputs = validate_write_inputs(inputs, &write.write_schema)?;
-        let Some((first, remaining)) = inputs.split_first() else {
+        if inputs.is_empty() && !write.emit_empty_file {
             return Err(KernelError::generic(
                 "WriteMultiParquetFiles requires at least one present input",
             ));
-        };
+        }
+        let mut input_schemas = inputs.iter().map(|input| &input.schema);
         write.output_schema = resolve_write_output_schema(
-            &first.schema,
-            remaining.iter().map(|input| &input.schema),
+            input_schemas.next().unwrap_or(&write.write_schema),
+            input_schemas,
             &write.stats_agg,
             &FILES_META_SCHEMA,
         )?;
-        Ok(Self::present(write.output_schema.clone(), write, inputs))
+        let output_schema = write.output_schema.clone();
+        if inputs.is_empty() {
+            let schema = write.write_schema.clone();
+            let input = Self::present(schema.clone(), Values::new(schema, vec![]), vec![]);
+            return Ok(input.unary_op_or_absent(output_schema, write));
+        }
+        Ok(Self::present(output_schema, write, inputs))
     }
 
     /// Keep rows where `predicate` holds. Output schema is unchanged. See [`Filter`].

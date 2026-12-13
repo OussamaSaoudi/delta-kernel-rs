@@ -244,7 +244,8 @@ impl StatsAgg {
 /// Writes rows to Parquet files and returns file metadata and statistics.
 ///
 /// Files are written beneath [`Self::base_url`] using [`Self::file_namer`].
-/// Zero input rows produce no files; [`WriteParquet`] requires at least one row.
+/// Zero input rows produce no files unless [`Self::emit_empty_file`] is set;
+/// [`WriteParquet`] requires at least one row.
 /// The output is [`FILES_META_SCHEMA`] followed by the named `stats_agg` results.
 ///
 /// # Example
@@ -290,6 +291,8 @@ pub struct WriteMultiParquetFiles {
     pub file_namer: FileNamer,
     /// Soft row-count target; files may exceed it at batch boundaries. `None` sets no row target.
     pub target_rows_per_file: Option<NonZero<u64>>,
+    /// Emits exactly one zero-row file with empty-input statistics if all inputs have zero rows.
+    pub emit_empty_file: bool,
     /// Compression codec, with the same semantics as [`WriteParquet::compression_codec`].
     pub compression_codec: Option<ParquetCompressionCodec>,
     /// Data-page format, with the same semantics as [`WriteParquet::data_page_format`].
@@ -330,6 +333,7 @@ impl WriteMultiParquetFiles {
             base_url,
             file_namer,
             target_rows_per_file: None,
+            emit_empty_file: false,
             compression_codec: None,
             data_page_format: None,
         })
@@ -343,6 +347,12 @@ impl WriteMultiParquetFiles {
     /// Sets the soft row-count target for each file.
     pub fn with_target_rows_per_file(mut self, target_rows_per_file: NonZero<u64>) -> Self {
         self.target_rows_per_file = Some(target_rows_per_file);
+        self
+    }
+
+    /// Controls whether globally empty input produces a single zero-row file instead of no files.
+    pub fn with_emit_empty_file(mut self, emit_empty_file: bool) -> Self {
+        self.emit_empty_file = emit_empty_file;
         self
     }
 

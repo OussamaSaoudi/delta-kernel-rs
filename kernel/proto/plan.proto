@@ -110,7 +110,6 @@ message WriteParquetNode {
   optional ParquetDataPageFormat data_page_format = 8;
 }
 
-// Inputs that execute no rows produce no files or descriptors.
 message WriteMultiParquetFilesNode {
   // Schema of every input column, including file metadata.
   delta.kernel.schema.StructType write_schema = 1;
@@ -118,6 +117,9 @@ message WriteMultiParquetFilesNode {
   // Positive soft row-count target; files may exceed it at batch boundaries.
   // Absent uses engine policy.
   optional uint64 target_rows_per_file = 3;
+  // When all inputs execute zero rows, true emits a single typed empty file and its descriptor.
+  // False (default) emits no files or descriptors for zero rows. Has no effect on nonempty input.
+  bool emit_empty_file = 4;
   // Same physical option semantics as WriteParquetNode.
   optional ParquetCompressionCodec compression_codec = 5;
   optional ParquetDataPageFormat data_page_format = 6;

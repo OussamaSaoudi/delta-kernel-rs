@@ -316,6 +316,7 @@ impl From<&WriteMultiParquetFiles> for proto_plan::WriteMultiParquetFilesNode {
                 })
                 .collect(),
             target_rows_per_file: node.target_rows_per_file.map(|target| target.get()),
+            emit_empty_file: node.emit_empty_file,
             file_namer: Some((&node.file_namer).into()),
             compression_codec: node
                 .compression_codec
@@ -1727,11 +1728,12 @@ mod tests {
         Some(u64::MAX),
         &[0x18, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01],
     )]
-    fn write_multi_parquet_files_wire_preserves_row_target_options(
+    fn write_multi_parquet_files_wire_preserves_row_target_and_empty_options(
         #[case] target_rows: Option<u64>,
         #[case] target_wire: &[u8],
+        #[values(false, true)] emit_empty_file: bool,
     ) -> KernelResult<()> {
-        // GIVEN: a multi-file write with an optional row target.
+        // GIVEN: a multi-file write with an optional row target and empty-file setting.
         let defaults = WriteMultiParquetFiles::try_new(
             sample_schema(),
             Url::parse("memory:///files/")?,
@@ -1739,7 +1741,8 @@ mod tests {
             [],
         )?;
         assert_eq!(defaults.target_rows_per_file, None);
-        let mut write = defaults.clone();
+        assert!(!defaults.emit_empty_file);
+        let mut write = defaults.clone().with_emit_empty_file(emit_empty_file);
         if let Some(target_rows) = target_rows {
             write = write.with_target_rows_per_file(NonZero::new(target_rows).unwrap());
         }
@@ -1759,6 +1762,7 @@ mod tests {
 
         // THEN: option presence, field numbers, and the naming strategy survive serialization.
         assert_eq!(write.target_rows_per_file, target_rows);
+        assert_eq!(write.emit_empty_file, emit_empty_file);
         assert_eq!(
             FileNamer::try_from(write.file_namer.clone().unwrap())?,
             defaults.file_namer
@@ -1767,6 +1771,9 @@ mod tests {
             \x12\x10memory:///files/"
             .to_vec();
         expected.extend_from_slice(target_wire);
+        if emit_empty_file {
+            expected.extend([0x20, 0x01]);
+        }
         expected.extend([0x3a, 0x02, 0x0a, 0x00]);
         let output_schema: proto_schema::StructType = FILES_META_SCHEMA.as_ref().into();
         assert_eq!(write.output_schema, Some(output_schema.clone()));
