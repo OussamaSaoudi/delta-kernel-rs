@@ -322,9 +322,14 @@ impl SyncPlanExecutor {
             write.compression_codec,
             write.data_page_format,
         )?;
-        let bytes =
-            Self::generate_parquet_bytes(&write.write_schema, schema, options, input.iter())?
-                .ok_or_else(|| KernelError::generic("Write requires at least one input row"))?;
+        let bytes = Self::generate_parquet_bytes(
+            &write.write_schema,
+            schema,
+            options,
+            input.iter(),
+            false,
+        )?
+        .ok_or_else(|| KernelError::generic("Write requires at least one input row"))?;
         let meta = self.write_file_result(&write.file_path, bytes, write.overwrite)?;
         let columns = meta
             .columns()
@@ -373,6 +378,7 @@ impl SyncPlanExecutor {
         schema: Arc<ArrowSchema>,
         options: ArrowWriterOptions,
         input: impl Iterator<Item = &'a RecordBatch> + Send,
+        emit_empty_file: bool,
     ) -> KernelResult<Option<Bytes>> {
         let mut has_rows = false;
         // Input order is preserved even when `ordered` is false.
@@ -382,7 +388,7 @@ impl SyncPlanExecutor {
             Ok(batch)
         });
         let bytes = to_parquet_bytes(schema, options, batches)?;
-        Ok(has_rows.then_some(bytes.into()))
+        Ok((has_rows || emit_empty_file).then_some(bytes.into()))
     }
 
     fn eval_write_multi_parquet_files<'a>(
@@ -400,12 +406,13 @@ impl SyncPlanExecutor {
         let aggregate = (!write.stats_agg.is_empty())
             .then(|| parquet_stats_aggregate(&write.stats_agg, &write.output_schema))
             .transpose()?;
-        let serialize = |batches: &[RecordBatch]| -> KernelResult<_> {
+        let serialize = |batches: &[RecordBatch], emit_empty_file| -> KernelResult<_> {
             Self::generate_parquet_bytes(
                 &write.write_schema,
                 schema.clone(),
                 options.clone(),
                 batches.iter(),
+                emit_empty_file,
             )?
             .map(|bytes| {
                 let stats = aggregate
@@ -433,13 +440,14 @@ impl SyncPlanExecutor {
                 .target_rows_per_file
                 .is_some_and(|target| rows >= target.get())
             {
-                files.extend(serialize(&batches)?);
+                files.extend(serialize(&batches, false)?);
                 batches.clear();
                 rows = 0;
             }
         }
-        if !batches.is_empty() {
-            files.extend(serialize(&batches)?);
+        let emit_empty_file = write.emit_empty_file && files.is_empty();
+        if !batches.is_empty() || emit_empty_file {
+            files.extend(serialize(&batches, emit_empty_file)?);
         }
         let output_schema: Arc<ArrowSchema> =
             Arc::new(write.output_schema.as_ref().try_into_arrow()?);
@@ -1338,10 +1346,12 @@ mod tests {
     #[case::largest_target(Some(u64::MAX), &[2, 3], &[5])]
     #[case::empty_batches(Some(10), &[0, 0], &[])]
     #[case::empty_batches_without_target(None, &[0, 0], &[])]
+    #[case::empty_tail_after_rollover(Some(10), &[10, 0, 0], &[10])]
     fn write_multi_parquet_files_groups_whole_batches_toward_row_target(
         #[case] target_rows: Option<u64>,
         #[case] batch_sizes: &[usize],
         #[case] expected_sizes: &[i64],
+        #[values(false, true)] emit_empty_file: bool,
     ) -> KernelResult<()> {
         // GIVEN: batches with distinct rows and an optional row-count target.
         let executor = SyncPlanExecutor::new(Some(Arc::new(InMemory::new())));
@@ -1369,8 +1379,10 @@ mod tests {
                 StatsAgg::new("count", Agg::CountStar),
                 StatsAgg::new("minimum", Agg::min(column_name!("id"))),
                 StatsAgg::new("maximum", Agg::max(column_name!("id"))),
+                StatsAgg::new("first_id", Agg::first_non_null(column_name!("id"))),
             ],
-        )?;
+        )?
+        .with_emit_empty_file(emit_empty_file);
         if let Some(target_rows) = target_rows {
             write = write.with_target_rows_per_file(NonZero::new(target_rows).unwrap());
         }
@@ -1378,7 +1390,7 @@ mod tests {
 
         // WHEN: two consumers share the write.
         let plan = PlanBuilder::union_all([files.clone(), files])?.build()?;
-        for name in ["count", "minimum", "maximum"] {
+        for name in ["count", "minimum", "maximum", "first_id"] {
             assert!(plan.schema.field(name).is_some());
         }
         let mut descriptors = Vec::new();
@@ -1386,16 +1398,24 @@ mod tests {
             for row in 0..batch.num_rows() {
                 let minimum = batch["minimum"].as_primitive::<Int64Type>();
                 let maximum = batch["maximum"].as_primitive::<Int64Type>();
+                let first_id = batch["first_id"].as_primitive::<Int64Type>();
                 descriptors.push((
                     batch["location"].as_string::<i32>().value(row).to_owned(),
                     batch["count"].as_primitive::<Int64Type>().value(row),
                     (!minimum.is_null(row)).then(|| minimum.value(row)),
                     (!maximum.is_null(row)).then(|| maximum.value(row)),
+                    (!first_id.is_null(row)).then(|| first_id.value(row)),
                 ));
             }
         }
 
-        // THEN: whole-batch file sizes meet the soft target and both consumers see the same files.
+        // THEN: both consumers see the same files, including only one empty file when requested
+        // for globally empty input. Each file preserves the input schema and its own statistics.
+        let expected_sizes = if emit_empty_file && expected_sizes.is_empty() {
+            &[0]
+        } else {
+            expected_sizes
+        };
         let file_count = expected_sizes.len();
         assert_eq!(descriptors.len(), file_count * 2);
         let first = &descriptors[..file_count];
@@ -1411,9 +1431,11 @@ mod tests {
         assert_eq!(stored.len(), file_count);
         let mut actual_sizes = Vec::new();
         let mut actual_ids = Vec::new();
-        for (location, count, minimum, maximum) in first {
+        let arrow_schema: ArrowSchema = schema.as_ref().try_into_arrow()?;
+        for (location, count, minimum, maximum, first_id) in first {
             let bytes = get_bytes(executor.storage.store(), &Url::parse(location)?)?;
             let reader = ParquetRecordBatchReaderBuilder::try_new(bytes)?;
+            assert_eq!(reader.schema().as_ref(), &arrow_schema);
             actual_sizes.push(reader.metadata().file_metadata().num_rows());
             let mut file_ids = Vec::new();
             for batch in reader.build()? {
@@ -1428,12 +1450,62 @@ mod tests {
             assert_eq!(*count, file_ids.len() as i64);
             assert_eq!(*minimum, file_ids.iter().min().copied());
             assert_eq!(*maximum, file_ids.iter().max().copied());
+            assert_eq!(*first_id, file_ids.first().copied());
             actual_ids.extend(file_ids);
         }
         actual_sizes.sort_unstable();
         assert_eq!(actual_sizes, expected_sizes);
         actual_ids.sort_unstable();
         assert_eq!(actual_ids, (0..next_id).collect::<Vec<_>>());
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::no_inputs(0)]
+    #[case::all_inputs_absent(2)]
+    fn write_multi_parquet_files_emits_typed_empty_file_without_present_inputs(
+        #[case] absent_inputs: usize,
+    ) -> KernelResult<()> {
+        // GIVEN: no present inputs and an explicit request for an empty Parquet file.
+        let executor = SyncPlanExecutor::new(Some(Arc::new(InMemory::new())));
+        let base = Url::parse("memory:///files/")?;
+        let schema = schema_ref! { not_null "id": LONG, nullable "label": STRING };
+        let absent = PlanBuilder::values(schema.clone(), vec![])?;
+        let write = WriteMultiParquetFiles::try_new(
+            schema.clone(),
+            base.clone(),
+            FileNamer::UuidParquet { prefix: None },
+            [
+                StatsAgg::new("count", Agg::count(column_name!("id"))),
+                StatsAgg::new("first_label", Agg::first_non_null(column_name!("label"))),
+            ],
+        )?
+        .with_emit_empty_file(true);
+
+        // WHEN: the plan is built and executed with only absent inputs or no inputs at all.
+        let inputs = std::iter::repeat_n(absent, absent_inputs);
+        let plan = PlanBuilder::write_multi_parquet_files(inputs, write)?.build()?;
+        let mut descriptors = executor
+            .execute_op(Operation::QueryPlan(plan))?
+            .into_data()?;
+        let descriptor = descriptors.next().unwrap()?.try_into_record_batch()?;
+
+        // THEN: the only descriptor names a valid, typed empty file and reports empty statistics.
+        assert!(descriptors.next().is_none());
+        assert_eq!(descriptor.num_rows(), 1);
+        assert_eq!(descriptor["count"].as_primitive::<Int64Type>().value(0), 0);
+        assert!(descriptor["first_label"].is_null(0));
+        let location = Url::parse(descriptor["location"].as_string::<i32>().value(0))?;
+        let bytes = get_bytes(executor.storage.store(), &location)?;
+        let reader = ParquetRecordBatchReaderBuilder::try_new(bytes)?;
+        let arrow_schema: ArrowSchema = schema.as_ref().try_into_arrow()?;
+        assert_eq!(reader.schema().as_ref(), &arrow_schema);
+        assert_eq!(reader.metadata().file_metadata().num_rows(), 0);
+        let stored = executor
+            .storage
+            .list_from(&base, None)?
+            .collect::<KernelResult<Vec<_>>>()?;
+        assert_eq!(stored.len(), 1);
         Ok(())
     }
 
