@@ -8,15 +8,17 @@ pub mod log_compaction;
 pub mod table_builder;
 
 /// Helper macro to extract a typed column from a RecordBatch or StructArray.
+///
+/// The column name must coerce to `&str`.
 #[macro_export]
 macro_rules! get_column {
     ($source:expr, $name:expr, $ty:ty) => {
         $source
             .column_by_name($name)
-            .unwrap_or_else(|| panic!("should have column '{}'", $name))
+            .unwrap_or_else(|| panic!("should have column '{}'", $name as &str))
             .as_any()
             .downcast_ref::<$ty>()
-            .unwrap_or_else(|| panic!("column '{}' should be {}", $name, stringify!($ty)))
+            .unwrap_or_else(|| panic!("column '{}' should be {}", $name as &str, stringify!($ty)))
     };
 }
 
@@ -2305,8 +2307,10 @@ pub fn assert_partition_values(action: &serde_json::Value, key: &str, expected_v
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Deref;
     use std::sync::Arc;
 
+    use delta_kernel::arrow::array::{ArrayRef, Int64Array, RecordBatch};
     use delta_kernel::object_store::memory::InMemory;
     use delta_kernel::schema::schema_ref;
     use delta_kernel::{CancellationTokenRef, Engine, KernelResult};
@@ -2314,6 +2318,33 @@ mod tests {
     use rstest::rstest;
 
     use super::{TestCancellationToken, token_capturing_engine};
+
+    #[rstest]
+    #[case::present("id")]
+    #[should_panic(expected = "should have column 'missing'")]
+    #[case::missing("missing")]
+    fn get_column_accepts_names_that_deref_to_str_without_display(#[case] name: &'static str) {
+        // GIVEN: A string-like column name without Display and a batch with one column.
+        struct DerefOnlyName(&'static str);
+
+        impl Deref for DerefOnlyName {
+            type Target = str;
+
+            fn deref(&self) -> &str {
+                self.0
+            }
+        }
+
+        let ids: ArrayRef = Arc::new(Int64Array::from(vec![42]));
+        let batch = RecordBatch::try_from_iter([("id", ids)]).unwrap();
+        let name = &DerefOnlyName(name);
+
+        // WHEN: Looking up the column by that name.
+        let ids = get_column!(batch, name, Int64Array);
+
+        // THEN: The lookup returns the column or names the missing column in its panic.
+        assert_eq!(ids.value(0), 42);
+    }
 
     #[rstest]
     #[case::json(false)]
